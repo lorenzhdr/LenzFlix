@@ -93,6 +93,12 @@ describe('Routen und Hilfen', () => {
     expect(moreHrefFor(def('L1-latest'), { hub: true, libs, lib: libs[0] })).toBe('#/movies?topParentId=L1');
     expect(moreHrefFor(def('L1-genre-g1'), { hub: true, libs, lib: libs[0] })).toBeNull();
   });
+
+  it('moreHrefFor: bei zwei hub-fähigen Bibliotheken des Typs kein Link', () => {
+    const two = [...libs, { id: 'L3', name: 'Filme 2', collectionType: 'movies', href: '#/movies?topParentId=L3', hubCapable: true }];
+    expect(moreHrefFor(def('latest-movies'), { hub: false, libs: two, lib: null })).toBeNull();
+    expect(moreHrefFor(def('latest-series'), { hub: false, libs: two, lib: null })).toBe('#/home?lfx=hub&lib=L2');
+  });
 });
 
 describe('Karte', () => {

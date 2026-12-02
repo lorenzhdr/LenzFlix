@@ -89,6 +89,12 @@ describe('Routen und Hilfen', () => {
     expect(moreHrefFor(def('genre-Action'), ctx)).toBeNull();
     expect(moreHrefFor(def('L1-latest'), { hub: true, libs, lib: libs[0] })).toBe('#/home?lfx=browse&lib=L1');
   });
+
+  it('moreHrefFor: bei zwei hub-fähigen Bibliotheken des Typs kein Link', () => {
+    const two = [...libs, { id: 'L3', name: 'Filme 2', collectionType: 'movies', href: '#/movies?topParentId=L3', hubCapable: true }];
+    expect(moreHrefFor(def('latest-movies'), { hub: false, libs: two, lib: null })).toBeNull();
+    expect(moreHrefFor(def('latest-series'), { hub: false, libs: two, lib: null })).toBe('#/home?lfx=hub&lib=L2');
+  });
 });
 
 describe('Feature retro-home', () => {

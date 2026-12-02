@@ -420,7 +420,7 @@
   }
 
   // src/js/core/version.js
-  var VERSION = "1.23.0";
+  var VERSION = "1.23.1";
 
   // src/js/core/themecss.js
   var CLASS = "lfx-theme-css";
@@ -3014,6 +3014,36 @@
     ImageTypeLimit: 1,
     EnableImageTypes: "Primary,Backdrop,Thumb,Logo"
   };
+  var validTime = (s) => {
+    const t = Date.parse(s);
+    return Number.isFinite(t) && t > 0 ? t : null;
+  };
+  function mergeLatest(lists, limit) {
+    if (lists.length === 1) return lists[0].slice(0, limit);
+    const all = [];
+    lists.forEach((list, li) => {
+      let prev = Infinity;
+      list.forEach((item, pos) => {
+        let t = null;
+        if (item.Type === "Series") t = validTime(item.DateLastMediaAdded);
+        else if (item.Type !== "Season") t = validTime(item.DateCreated);
+        prev = Math.min(t ?? Infinity, prev);
+        all.push({ item, eff: prev, pos, li });
+      });
+    });
+    all.sort((a, b) => (b.eff === a.eff ? 0 : b.eff > a.eff ? 1 : -1) || a.pos - b.pos || a.li - b.li);
+    const seen = /* @__PURE__ */ new Set();
+    const out = [];
+    for (const { item } of all) {
+      if (item.Id != null) {
+        if (seen.has(item.Id)) continue;
+        seen.add(item.Id);
+      }
+      out.push(item);
+      if (out.length >= limit) break;
+    }
+    return out;
+  }
   var NEW_EPISODE_AIRED_DAYS = 365;
   function newSeriesIdsFrom(episodes, now = Date.now()) {
     const ids = /* @__PURE__ */ new Set();
@@ -4359,6 +4389,24 @@
 
   // src/js/features/rows/sources.js
   var MOVIE_SERIES = "Movie,Series";
+  var USER_WAIT = 3e3;
+  var LATEST_FIELDS = BASE_PARAMS.Fields.includes("DateLastMediaAdded") ? BASE_PARAMS.Fields : `${BASE_PARAMS.Fields},DateLastMediaAdded`;
+  async function loadLatest(libViews) {
+    let timer2;
+    const user = await Promise.race([
+      Promise.resolve().then(() => getUser()).catch(() => null),
+      new Promise((resolve2) => {
+        timer2 = setTimeout(() => resolve2(null), USER_WAIT);
+      })
+    ]).finally(() => clearTimeout(timer2));
+    const ex = user && user.Configuration && user.Configuration.LatestItemsExcludes || [];
+    const used = libViews.filter((v) => !ex.includes(v.Id));
+    if (!used.length) return [];
+    const res = await Promise.allSettled(used.map((v) => getLatest({ ...BASE_PARAMS, Fields: LATEST_FIELDS, ParentId: v.Id, GroupItems: true, Limit: 20 }).then(asItems)));
+    const ok = res.filter((r) => r.status === "fulfilled").map((r) => r.value);
+    if (!ok.length) throw res[0].reason;
+    return mergeLatest(ok, 20);
+  }
   function asItems(res) {
     if (Array.isArray(res)) return res;
     return res && Array.isArray(res.Items) ? res.Items : [];
@@ -4486,8 +4534,8 @@
     ]);
     const views = viewsRes.status === "fulfilled" ? asItems(viewsRes.value) : [];
     const genres = genresRes.status === "fulfilled" ? asItems(genresRes.value) : [];
-    const movieView = views.find((v) => v.CollectionType === "movies");
-    const tvView = views.find((v) => v.CollectionType === "tvshows");
+    const movieViews = views.filter((v) => v.CollectionType === "movies");
+    const tvViews = views.filter((v) => v.CollectionType === "tvshows");
     const items = (params) => getItems({ ...BASE_PARAMS, ...params }).then(asItems);
     const defs = [];
     let chartsMissing = false;
@@ -4546,21 +4594,11 @@
         chartsMissing = !!getChartsUrl();
       }
     }
-    if (movieView) {
-      defs.push({
-        id: "latest-movies",
-        title: "Neu hinzugef\xFCgt: Filme",
-        kind: "landscape",
-        load: () => getLatest({ ...BASE_PARAMS, ParentId: movieView.Id, GroupItems: true, Limit: 20 }).then(asItems)
-      });
+    if (movieViews.length) {
+      defs.push({ id: "latest-movies", title: "Neu hinzugef\xFCgt: Filme", kind: "landscape", load: () => loadLatest(movieViews) });
     }
-    if (tvView) {
-      defs.push({
-        id: "latest-series",
-        title: "Neu hinzugef\xFCgt: Serien",
-        kind: "landscape",
-        load: () => getLatest({ ...BASE_PARAMS, ParentId: tvView.Id, GroupItems: true, Limit: 20 }).then(asItems)
-      });
+    if (tvViews.length) {
+      defs.push({ id: "latest-series", title: "Neu hinzugef\xFCgt: Serien", kind: "landscape", load: () => loadLatest(tvViews) });
     }
     defs.push({
       id: "favorites",
@@ -17809,7 +17847,10 @@
       if (lib && (def.id === `${lib.id}-latest` || def.id === `${lib.id}-toprated`)) return lib.href;
       return null;
     }
-    const byType = (t) => libs2.find((l) => l.collectionType === t && l.hubCapable);
+    const byType = (t) => {
+      const hits = libs2.filter((l) => l.collectionType === t && l.hubCapable);
+      return hits.length === 1 ? hits[0] : null;
+    };
     if (def.id === "latest-movies") {
       const l = byType("movies");
       return l ? hubHref(l.id) : null;
@@ -20516,7 +20557,10 @@
       if (lib && (def.id === `${lib.id}-latest` || def.id === `${lib.id}-toprated`)) return browseHref(lib.id);
       return null;
     }
-    const byType = (t) => libs2.find((l) => l.collectionType === t && l.hubCapable);
+    const byType = (t) => {
+      const hits = libs2.filter((l) => l.collectionType === t && l.hubCapable);
+      return hits.length === 1 ? hits[0] : null;
+    };
     if (def.id === "latest-movies") {
       const l = byType("movies");
       return l ? hubHref(l.id) : null;

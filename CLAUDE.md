@@ -101,7 +101,14 @@ Den Tunnel nur mit ausdrücklicher Zustimmung des Nutzers starten, weil er den D
 - Öffentliches Repo `lorenzhdr/LenzFlix` (Submodul `NetflixTheme` im Hauptrepo `Clausi_Projects`): nicht ungefragt committen/pushen/taggen. `charts-worker/wrangler.local.jsonc` (echte Domains, gitignored) nie committen.
 
 ## Aktueller Stand und offene Punkte
-Stand 25.11.2026 (1.23.0 veröffentlicht). Bei jedem Release aktualisieren, knapp halten.
+Stand 02.12.2026 (1.23.1 veröffentlicht). Bei jedem Release aktualisieren, knapp halten.
+- **1.23.1 „Neu hinzugefügt“ über alle Bibliotheken (Tag `v1.23.1`, 02.12.):**
+  - Startseiten-Zeilen `latest-movies`/`latest-series` (alle 2D-Designs) nahmen nur die erste Film-/Serienbibliothek.
+  - Jetzt je Bibliothek `/Items/Latest` mit `ParentId`, zusammengeführt per `mergeLatest` (`rows/logic.js`), `LatestItemsExcludes` clientseitig, `getUser` mit 3-s-Grenze.
+  - Falle (live geprüft): ohne `ParentId` begrenzt Jellyfin vor dem Gruppieren (Serien: 2 statt 20 Einträge).
+  - „Alle ansehen“ in prime/retro nur bei genau einer Bibliothek des Typs.
+  - Geprüft: 5081 Tests, Lint 0, TV/Store/Upnext byte-gleich, Hauptbundle 543.889 B; Mischung mit echten Serverdaten per Konsole (Test-Film vorn, Serien unverändert).
+  - Offen: Startseite live mit dem Release ansehen; Server muss auf `@v1.23.1` umgestellt werden.
 - **Datenvolumen pro Konto in „Meine Statistik“ (25.11., kein Theme-Release; Worker f3d1e321; Vertrag `docs/stats-api.md` Feld `volume`, `docs/server-stats.md` „Backup-Abzug und Datenvolumen“; Arbeitsdateien `.tmp/vol/`):**
   - Schätzung Schauzeit × Bitrate je Titel, abgeglichen mit dem Streaming-Upload (vnstat minus Sonntags-Backup So 05–08, `SRV_BACKUP_WINDOW`), Zeiträume 7d/30d/Jahr/Gesamt als Kalenderfenster; Anteil = eigene/alle (Summe 100 %), Kachel „ca. X GB · Y % des Streamings“, Verlauf, Vergleich (Platz/Ø), Share-Bild. Cron `7 * * * *` (`srv/vol.js`) → KV `srv:vol:v1`; `volume` erst ab Bitraten-Abdeckung ≥ 0,9.
   - Melde-Skript schickt vnstat-Stundenwerte (auf dem Pi aktualisiert, Backup des alten Skripts `~/.local/bin/lenzflix-report.sh.bak`). Erster Backup-Abzug live: 22.11. aus Stunden 16,99 GiB, frühere Sonntage geschätzt.

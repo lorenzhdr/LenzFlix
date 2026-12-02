@@ -39,7 +39,11 @@ export function moreHrefFor(def, { hub, libs, lib }) {
     if (lib && (def.id === `${lib.id}-latest` || def.id === `${lib.id}-toprated`)) return lib.href;
     return null;
   }
-  const byType = (t) => libs.find((l) => l.collectionType === t && l.hubCapable);
+  // Zeilen laufen über alle Bibliotheken: Link nur bei genau einer hub-fähigen Bibliothek des Typs.
+  const byType = (t) => {
+    const hits = libs.filter((l) => l.collectionType === t && l.hubCapable);
+    return hits.length === 1 ? hits[0] : null;
+  };
   if (def.id === 'latest-movies') { const l = byType('movies'); return l ? hubHref(l.id) : null; }
   if (def.id === 'latest-series') { const l = byType('tvshows'); return l ? hubHref(l.id) : null; }
   if (def.id === 'favorites') return '#/home?tab=1';

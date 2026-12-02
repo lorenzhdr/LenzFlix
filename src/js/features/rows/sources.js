@@ -3,9 +3,32 @@ import * as api from '../../core/api.js';
 import { brandName } from '../../core/theme.js';
 import { cached, clearCache, peekCached, HOME_TTL, homeKey } from '../../core/cache.js';
 import { getCharts, getChartsUrl, resolveChartItems } from '../../core/charts.js';
-import { BASE_PARAMS, dayKey, newSeriesIdsFrom, pickGenres, selectTop10 } from './logic.js';
+import { BASE_PARAMS, dayKey, mergeLatest, newSeriesIdsFrom, pickGenres, selectTop10 } from './logic.js';
 
 const MOVIE_SERIES = 'Movie,Series';
+const USER_WAIT = 3000;
+const LATEST_FIELDS =BASE_PARAMS.Fields.includes('DateLastMediaAdded') ? BASE_PARAMS.Fields : `${BASE_PARAMS.Fields},DateLastMediaAdded`;
+
+/**
+ * „Neu hinzugefügt“: je Bibliothek eine /Items/Latest-Abfrage mit ParentId (ohne ParentId begrenzt Jellyfin vor dem
+ * Gruppieren), danach `mergeLatest`. Mit ParentId ignoriert Jellyfin „Bei Neueste Medien ausblenden“ → selbst filtern.
+ */
+async function loadLatest(libViews) {
+  // getUser kann (selten) dauerhaft hängen → nach USER_WAIT ohne Ausschlüsse weiter, Zeile bleibt nie im Laden stecken.
+  let timer;
+  const user = await Promise.race([
+    Promise.resolve().then(() => api.getUser()).catch(() => null),
+    new Promise((resolve) => { timer = setTimeout(() => resolve(null), USER_WAIT); }),
+  ]).finally(() => clearTimeout(timer));
+  const ex = (user && user.Configuration && user.Configuration.LatestItemsExcludes) || [];
+  const used = libViews.filter((v) => !ex.includes(v.Id));
+  if (!used.length) return [];
+  const res = await Promise.allSettled(used.map((v) =>
+    api.getLatest({ ...BASE_PARAMS, Fields: LATEST_FIELDS, ParentId: v.Id, GroupItems: true, Limit: 20 }).then(asItems)));
+  const ok = res.filter((r) => r.status === 'fulfilled').map((r) => r.value);
+  if (!ok.length) throw res[0].reason;
+  return mergeLatest(ok, 20);
+}
 
 export function asItems(res) {
   if (Array.isArray(res)) return res;
@@ -160,8 +183,8 @@ async function computeRowDefs({ seed = dayKey(), genreCount = 6, deferCharts = f
   ]);
   const views = viewsRes.status === 'fulfilled' ? asItems(viewsRes.value) : [];
   const genres = genresRes.status === 'fulfilled' ? asItems(genresRes.value) : [];
-  const movieView = views.find((v) => v.CollectionType === 'movies');
-  const tvView = views.find((v) => v.CollectionType === 'tvshows');
+  const movieViews = views.filter((v) => v.CollectionType === 'movies');
+  const tvViews = views.filter((v) => v.CollectionType === 'tvshows');
 
   const items = (params) => api.getItems({ ...BASE_PARAMS, ...params }).then(asItems);
   const defs = [];
@@ -209,17 +232,11 @@ async function computeRowDefs({ seed = dayKey(), genreCount = 6, deferCharts = f
     if (chartDefs.length) defs.push(...chartDefs);
     else { defs.push(fallbackDef()); chartsMissing = !!getChartsUrl(); }
   }
-  if (movieView) {
-    defs.push({
-      id: 'latest-movies', title: 'Neu hinzugefügt: Filme', kind: 'landscape',
-      load: () => api.getLatest({ ...BASE_PARAMS, ParentId: movieView.Id, GroupItems: true, Limit: 20 }).then(asItems),
-    });
+  if (movieViews.length) {
+    defs.push({ id: 'latest-movies', title: 'Neu hinzugefügt: Filme', kind: 'landscape', load: () => loadLatest(movieViews) });
   }
-  if (tvView) {
-    defs.push({
-      id: 'latest-series', title: 'Neu hinzugefügt: Serien', kind: 'landscape',
-      load: () => api.getLatest({ ...BASE_PARAMS, ParentId: tvView.Id, GroupItems: true, Limit: 20 }).then(asItems),
-    });
+  if (tvViews.length) {
+    defs.push({ id: 'latest-series', title: 'Neu hinzugefügt: Serien', kind: 'landscape', load: () => loadLatest(tvViews) });
   }
   defs.push({
     id: 'favorites', title: 'Meine Liste', kind: 'landscape',
