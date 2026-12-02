@@ -102,7 +102,7 @@ Den Tunnel nur mit ausdrücklicher Zustimmung des Nutzers starten, weil er den D
 
 ## Aktueller Stand und offene Punkte
 Stand 02.12.2026 (1.23.1 veröffentlicht). Bei jedem Release aktualisieren, knapp halten.
-- **1.23.1 „Neu hinzugefügt“ über alle Bibliotheken (Tag `v1.23.1`, 02.12.):**
+- **1.23.1 „Neu hinzugefügt“ über alle Bibliotheken (Tag `v1.23.1` auf cc4d030, 02.12., `main` gepusht, jsDelivr 9/9 byte-gleich):**
   - Startseiten-Zeilen `latest-movies`/`latest-series` (alle 2D-Designs) nahmen nur die erste Film-/Serienbibliothek.
   - Jetzt je Bibliothek `/Items/Latest` mit `ParentId`, zusammengeführt per `mergeLatest` (`rows/logic.js`), `LatestItemsExcludes` clientseitig, `getUser` mit 3-s-Grenze.
   - Falle (live geprüft): ohne `ParentId` begrenzt Jellyfin vor dem Gruppieren (Serien: 2 statt 20 Einträge).
