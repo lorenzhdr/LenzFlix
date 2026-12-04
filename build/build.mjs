@@ -151,7 +151,7 @@ function checkServerStatsBundle() {
 }
 
 // Wächter: lenzupnext.min.js läuft auf Chromium 53 → muss als ES2016-Skript parsen und darf keine neueren APIs enthalten.
-const UPNEXT_FORBIDDEN = ['.append(', '.prepend(', '.replaceWith(', 'Object.entries', 'Object.values', 'Object.fromEntries', '.finally(', 'padStart', 'padEnd', '.flat(', '.flatMap(', 'globalThis'];
+const UPNEXT_FORBIDDEN = ['.append(', '.prepend(', '.replaceWith(', 'Object.entries', 'Object.values', 'Object.fromEntries', '.finally(', 'padStart', 'padEnd', '.flat(', '.flatMap(', 'globalThis', 'allSettled'];
 async function checkUpnextBundle() {
   const code = readFileSync(resolve(dist, 'lenzupnext.min.js'), 'utf8');
   const { parse } = await import('espree');

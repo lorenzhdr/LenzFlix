@@ -420,7 +420,7 @@
   }
 
   // src/js/core/version.js
-  var VERSION = "1.23.1";
+  var VERSION = "1.23.2";
 
   // src/js/core/themecss.js
   var CLASS = "lfx-theme-css";
@@ -2983,6 +2983,38 @@
   // src/js/core/format.js
   var pad2 = (n) => String(n).padStart(2, "0");
 
+  // src/js/shared/latestmerge.js
+  var validTime = (s) => {
+    const t = Date.parse(s);
+    return Number.isFinite(t) && t > 0 ? t : null;
+  };
+  function mergeLatest(lists, limit) {
+    if (lists.length === 1) return lists[0].slice(0, limit);
+    const all = [];
+    lists.forEach((list, li) => {
+      let prev = Infinity;
+      list.forEach((item, pos) => {
+        let t = null;
+        if (item.Type === "Series") t = validTime(item.DateLastMediaAdded);
+        else if (item.Type !== "Season") t = validTime(item.DateCreated);
+        prev = Math.min(t ?? Infinity, prev);
+        all.push({ item, eff: prev, pos, li });
+      });
+    });
+    all.sort((a, b) => (b.eff === a.eff ? 0 : b.eff > a.eff ? 1 : -1) || a.pos - b.pos || a.li - b.li);
+    const seen = /* @__PURE__ */ new Set();
+    const out = [];
+    for (const { item } of all) {
+      if (item.Id != null) {
+        if (seen.has(item.Id)) continue;
+        seen.add(item.Id);
+      }
+      out.push(item);
+      if (out.length >= limit) break;
+    }
+    return out;
+  }
+
   // src/js/features/rows/logic.js
   var NEW_DAYS = 14;
   var DAY_MS = 864e5;
@@ -3014,36 +3046,6 @@
     ImageTypeLimit: 1,
     EnableImageTypes: "Primary,Backdrop,Thumb,Logo"
   };
-  var validTime = (s) => {
-    const t = Date.parse(s);
-    return Number.isFinite(t) && t > 0 ? t : null;
-  };
-  function mergeLatest(lists, limit) {
-    if (lists.length === 1) return lists[0].slice(0, limit);
-    const all = [];
-    lists.forEach((list, li) => {
-      let prev = Infinity;
-      list.forEach((item, pos) => {
-        let t = null;
-        if (item.Type === "Series") t = validTime(item.DateLastMediaAdded);
-        else if (item.Type !== "Season") t = validTime(item.DateCreated);
-        prev = Math.min(t ?? Infinity, prev);
-        all.push({ item, eff: prev, pos, li });
-      });
-    });
-    all.sort((a, b) => (b.eff === a.eff ? 0 : b.eff > a.eff ? 1 : -1) || a.pos - b.pos || a.li - b.li);
-    const seen = /* @__PURE__ */ new Set();
-    const out = [];
-    for (const { item } of all) {
-      if (item.Id != null) {
-        if (seen.has(item.Id)) continue;
-        seen.add(item.Id);
-      }
-      out.push(item);
-      if (out.length >= limit) break;
-    }
-    return out;
-  }
   var NEW_EPISODE_AIRED_DAYS = 365;
   function newSeriesIdsFrom(episodes, now = Date.now()) {
     const ids = /* @__PURE__ */ new Set();
@@ -6352,6 +6354,262 @@
     }
   };
 
+  // src/js/tvlatest/tvlatest.js
+  var TVLATEST_VERSION = "1";
+  var TVL_LIMIT = 20;
+  var TVL_WAIT_MS = 3e3;
+  var TVL_LATE_MS = 1500;
+  var TVL_TTL_MS = 5 * 60 * 1e3;
+  var TVL_TITLES = { movies: "Neu hinzugef\xFCgt: Filme", tvshows: "Neu hinzugef\xFCgt: Serien" };
+  var SKIP_TYPES = ["playlists", "livetv", "boxsets", "channels", "folders"];
+  var MERGE_TYPES = ["movies", "tvshows"];
+  var SUB = ".homeSectionsContainer > .verticalSection > .verticalSection";
+  var FIELDS = "PrimaryImageAspectRatio,Path,DateCreated,DateLastMediaAdded";
+  var MARK = "__lfxTvl";
+  var api2 = () => window.ApiClient || null;
+  var isTvLayout = () => document.documentElement.classList.contains("layout-tv");
+  function uidNow2(c) {
+    try {
+      return c && typeof c.getCurrentUserId === "function" ? c.getCurrentUserId() || null : null;
+    } catch {
+      return null;
+    }
+  }
+  function getJson2(c, path, params) {
+    try {
+      const url = c.getUrl(path, params);
+      if (typeof c.getJSON === "function") return Promise.resolve(c.getJSON(url));
+      return Promise.resolve(c.ajax({ type: "GET", url, dataType: "json" }));
+    } catch (e) {
+      return Promise.reject(e);
+    }
+  }
+  var asItems2 = (r) => Array.isArray(r) ? r : r && Array.isArray(r.Items) ? r.Items : [];
+  function latestViews(views, excludes) {
+    const ex = excludes || [];
+    return (views || []).filter((v) => v && v.Id && ex.indexOf(v.Id) === -1 && !(v.CollectionType && SKIP_TYPES.indexOf(v.CollectionType) !== -1));
+  }
+  function planFor(index, list) {
+    const v = list[index];
+    if (!v || MERGE_TYPES.indexOf(v.CollectionType) === -1) return null;
+    const group2 = list.filter((x) => x.CollectionType === v.CollectionType);
+    if (group2.length < 2) return null;
+    return group2[0] === v ? { role: "merge", type: v.CollectionType, views: group2 } : { role: "empty" };
+  }
+  var titleEl2 = (sub) => sub.querySelector(".sectionTitle");
+  function matches(subs, list) {
+    if (subs.length !== list.length) return false;
+    for (let i = 0; i < subs.length; i++) {
+      const st = subs[i].querySelector(".itemsContainer");
+      const mark = st && st[MARK];
+      const h2 = titleEl2(subs[i]);
+      const text = mark && mark.title != null ? mark.title : h2 ? h2.textContent || "" : "";
+      if (!list[i].Name || text.indexOf(list[i].Name) === -1) return false;
+    }
+    return true;
+  }
+  function siblings(sub) {
+    const p = sub.parentNode;
+    if (!p) return [];
+    const out = [];
+    for (let i = 0; i < p.children.length; i++) {
+      const el4 = p.children[i];
+      if (el4.classList.contains("verticalSection")) out.push(el4);
+    }
+    return out;
+  }
+  function tagged(items, st) {
+    st.last = items;
+    return items;
+  }
+  function create2() {
+    let alive = true;
+    let ctx2 = null;
+    const patched = [];
+    let mo3 = null;
+    function loadCtx() {
+      const c = api2();
+      const uid = uidNow2(c);
+      if (!c || !uid || typeof c.getUrl !== "function") return Promise.resolve(null);
+      if (ctx2 && ctx2.uid === uid && Date.now() - ctx2.at < TVL_TTL_MS) return ctx2.promise;
+      const p = Promise.all([
+        getJson2(c, "/UserViews", { userId: uid }),
+        getJson2(c, "/Users/" + uid)
+      ]).then((r) => ({
+        c,
+        uid,
+        views: asItems2(r[0]),
+        excludes: r[1] && r[1].Configuration && r[1].Configuration.LatestItemsExcludes || []
+      }));
+      const entry = { uid, at: Date.now(), promise: p };
+      ctx2 = entry;
+      p.catch(() => {
+        if (ctx2 === entry) ctx2 = null;
+      });
+      return p;
+    }
+    function ctxWithin(ms) {
+      let timer2;
+      return Promise.race([
+        loadCtx().catch(() => null),
+        new Promise((resolve2) => {
+          timer2 = setTimeout(() => resolve2(null), ms);
+        })
+      ]).then((v) => {
+        clearTimeout(timer2);
+        return v;
+      });
+    }
+    function fetchMerged(x, views) {
+      const jobs = views.map((v) => getJson2(x.c, "/Items/Latest", {
+        userId: x.uid,
+        ParentId: v.Id,
+        GroupItems: true,
+        Limit: TVL_LIMIT,
+        Fields: FIELDS,
+        ImageTypeLimit: 1,
+        EnableImageTypes: "Primary,Backdrop,Thumb",
+        EnableUserData: true
+      }).then(asItems2, () => null));
+      return Promise.all(jobs).then((lists) => {
+        const ok = lists.filter((l) => l);
+        if (!ok.length) throw new Error("Neueste Medien nicht ladbar");
+        return mergeLatest(ok, TVL_LIMIT);
+      });
+    }
+    function setTitle2(sub, st, text) {
+      const h2 = titleEl2(sub);
+      if (!h2) return;
+      if (st.origTitle == null) st.origTitle = h2.textContent;
+      st.title = st.origTitle;
+      if (h2.textContent !== text) h2.textContent = text;
+    }
+    function wrapped(ic, sub, st) {
+      st.called = true;
+      const native = () => Promise.resolve(st.orig.call(ic)).then((r) => tagged(r, st));
+      if (!alive) return native();
+      return ctxWithin(TVL_WAIT_MS).then((x) => {
+        if (!x || !alive || ic[MARK] !== st) return native();
+        const list = latestViews(x.views, x.excludes);
+        const subs = siblings(sub);
+        if (!matches(subs, list)) return native();
+        const plan = planFor(subs.indexOf(sub), list);
+        if (!plan) return native();
+        if (plan.role === "empty") return tagged([], st);
+        return fetchMerged(x, plan.views).then((items) => {
+          if (ic[MARK] === st) setTitle2(sub, st, TVL_TITLES[plan.type]);
+          return tagged(items, st);
+        }, () => native());
+      }, () => native());
+    }
+    function patch(sub, late) {
+      const ic = sub.querySelector(".itemsContainer");
+      if (!ic || ic[MARK] || typeof ic.fetchData !== "function") return;
+      const st = { orig: ic.fetchData, after: ic.afterRefresh, last: null, retried: false, called: false, origTitle: null, title: null, timer: 0 };
+      ic[MARK] = st;
+      ic.fetchData = function() {
+        return wrapped(ic, sub, st);
+      };
+      ic.afterRefresh = function(result) {
+        if (typeof st.after === "function") st.after.call(this, result);
+        if (alive && ic[MARK] === st && result !== st.last && !st.retried && typeof ic.refreshItems === "function") {
+          st.retried = true;
+          ic.refreshItems();
+        }
+      };
+      patched.push({ ic, sub, st });
+      const kick = () => {
+        if (alive && ic[MARK] === st && !st.called && document.contains(ic) && typeof ic.refreshItems === "function") ic.refreshItems();
+      };
+      if (late) kick();
+      else st.timer = setTimeout(kick, TVL_LATE_MS);
+    }
+    function scan(late) {
+      if (!alive || !isTvLayout()) return;
+      const subs = document.querySelectorAll(SUB);
+      for (let i = 0; i < subs.length; i++) patch(subs[i], late);
+      for (let i = patched.length - 1; i >= 0; i--) {
+        if (!document.contains(patched[i].ic)) {
+          clearTimeout(patched[i].st.timer);
+          patched.splice(i, 1);
+        }
+      }
+    }
+    function onMutations(records) {
+      if (!isTvLayout()) return;
+      for (let i = 0; i < records.length; i++) {
+        const added = records[i].addedNodes;
+        for (let j = 0; j < added.length; j++) {
+          const n = added[j];
+          if (n.nodeType === 1 && n.classList.contains("verticalSection")) {
+            scan(false);
+            return;
+          }
+        }
+      }
+    }
+    if (typeof MutationObserver === "function" && document.body) {
+      mo3 = new MutationObserver(onMutations);
+      mo3.observe(document.body, { childList: true, subtree: true });
+    }
+    if (isTvLayout()) loadCtx().catch(() => null);
+    scan(true);
+    return function destroy2() {
+      if (!alive) return;
+      alive = false;
+      if (mo3) mo3.disconnect();
+      for (let i = 0; i < patched.length; i++) {
+        const p = patched[i];
+        clearTimeout(p.st.timer);
+        if (p.ic[MARK] !== p.st) continue;
+        p.ic.fetchData = p.st.orig;
+        p.ic.afterRefresh = p.st.after;
+        try {
+          delete p.ic[MARK];
+        } catch {
+          p.ic[MARK] = void 0;
+        }
+        const h2 = titleEl2(p.sub);
+        if (h2 && p.st.origTitle != null) h2.textContent = p.st.origTitle;
+        if (document.contains(p.ic) && typeof p.ic.refreshItems === "function") p.ic.refreshItems();
+      }
+      patched.length = 0;
+      if (inst2 === destroy2) inst2 = null;
+      if (window.__lfxTvLatest && window.__lfxTvLatest.destroy === destroy2) {
+        try {
+          delete window.__lfxTvLatest;
+        } catch {
+          window.__lfxTvLatest = void 0;
+        }
+      }
+    };
+  }
+  var inst2 = null;
+  function startTvLatest() {
+    if (window.__lfxTvLatest || inst2) return false;
+    const destroy2 = create2();
+    inst2 = destroy2;
+    window.__lfxTvLatest = { version: TVLATEST_VERSION, destroy: destroy2 };
+    return true;
+  }
+  function stopTvLatest() {
+    if (inst2) inst2();
+  }
+
+  // src/js/features/tvlatest.js
+  var tvlatest_default = {
+    name: "tvlatest",
+    match() {
+      return isTv();
+    },
+    mount() {
+      startTvLatest();
+    },
+    unmount() {
+      stopTvLatest();
+    }
+  };
+
   // src/js/features/playerbg.js
   var CLASS3 = "lfx-in-player";
   var PAGE4 = '[id="videoOsdPage"]:not(.hide)';
@@ -7118,7 +7376,7 @@
     if (studios.length) sec.append(infoRow("Studio", h("span", { class: "lfx-modal__value" }, studios.join(", "))));
     return sec;
   }
-  function episodeRow(ep, selectedId, H, siblings) {
+  function episodeRow(ep, selectedId, H, siblings2) {
     const img = imageUrl(ep, { type: "Primary", maxWidth: 400 }) || landscapeImage(ep, { maxWidth: 400 });
     const pct2 = progressPercent2(ep);
     const rt = formatRuntime2(ep.RunTimeTicks);
@@ -7158,7 +7416,7 @@
       h("div", { class: "lfx-modal__epactions" }, [
         stopKeys(playedBtn),
         stopKeys(downloadButton(ep, true, `Herunterladen: ${ep.Name || "Episode"}`)),
-        stopKeys(menuButton(ep, true, `Mehr zu ${ep.Name || "Episode"}`, { siblings }))
+        stopKeys(menuButton(ep, true, `Mehr zu ${ep.Name || "Episode"}`, { siblings: siblings2 }))
       ])
     ]);
   }
@@ -7386,10 +7644,10 @@
     }
     const hint2 = typeof itemOrId === "object" ? itemOrId : null;
     if (state5) return loadInto(id, hint2, true);
-    create2(opts.opener || (document.activeElement !== document.body ? document.activeElement : null), Boolean(opts.overlay), id);
+    create3(opts.opener || (document.activeElement !== document.body ? document.activeElement : null), Boolean(opts.overlay), id);
     return loadInto(id, hint2, false);
   }
-  function create2(opener2, overlayMode = false, id = null) {
+  function create3(opener2, overlayMode = false, id = null) {
     const overlay = mountPoint(ROOT_ID2, { className: "lfx-modal-overlay" });
     overlay.replaceChildren();
     const closeBtn = h("button", { type: "button", class: "lfx-modal__close", "aria-label": "Schlie\xDFen", title: "Schlie\xDFen", onclick: () => closeModal() }, [icon("close")]);
@@ -8791,7 +9049,7 @@
   var ROWS_WAIT_MAX_MS = 8e3;
   var IMG_FADE_MS = 1e3;
   var TEXT_FADE_MS = 400;
-  var FIELDS = "Genres,OfficialRating,ProductionYear,RunTimeTicks,ChildCount,DateCreated,LocalTrailerCount";
+  var FIELDS2 = "Genres,OfficialRating,ProductionYear,RunTimeTicks,ChildCount,DateCreated,LocalTrailerCount";
   var NS = "http://www.w3.org/2000/svg";
   function svg3(html2, cls) {
     const el4 = document.createElementNS(NS, "svg");
@@ -8827,7 +9085,7 @@
       Recursive: true,
       IncludeItemTypes: "Movie,Series",
       ImageTypes: "Logo,Backdrop",
-      Fields: FIELDS,
+      Fields: FIELDS2,
       EnableUserData: true,
       EnableImageTypes: "Logo,Backdrop,Primary",
       ImageTypeLimit: 1,
@@ -10190,7 +10448,7 @@
   var hovercard_default = hovercardFeature;
 
   // src/js/features/library/grid.js
-  var asItems2 = (res) => Array.isArray(res) ? res : res && Array.isArray(res.Items) ? res.Items : [];
+  var asItems3 = (res) => Array.isArray(res) ? res : res && Array.isArray(res.Items) ? res.Items : [];
   function sortParams(sort, query2) {
     switch (sort) {
       case "za":
@@ -10271,7 +10529,7 @@
       }
     };
     function applyPage(res, { eager = false } = {}) {
-      const items = asItems2(res);
+      const items = asItems3(res);
       putItems(items);
       total = res && typeof res.TotalRecordCount === "number" ? res.TotalRecordCount : null;
       status.replaceChildren();
@@ -11496,7 +11754,7 @@
     { key: "episodes", type: "Episode", fields: "DateCreated,PremiereDate,RunTimeTicks,OfficialRating", size: EPISODE_PAGE_SIZE },
     { key: "boxsets", type: "BoxSet", fields: "ChildCount", size: PAGE_SIZE }
   ];
-  var asItems3 = (res) => Array.isArray(res) ? res : res && Array.isArray(res.Items) ? res.Items : [];
+  var asItems4 = (res) => Array.isArray(res) ? res : res && Array.isArray(res.Items) ? res.Items : [];
   function compact(item, keys) {
     const out = {};
     for (const k of keys) if (item[k] !== void 0 && item[k] !== null) out[k] = item[k];
@@ -11530,7 +11788,7 @@
         StartIndex: start10,
         Limit: src.size
       });
-      const page2 = asItems3(res);
+      const page2 = asItems4(res);
       for (const it of page2) {
         if (!it || !it.Id || seen.has(it.Id)) continue;
         seen.add(it.Id);
@@ -11800,7 +12058,7 @@
   var setForceHls = (on) => writeFlag(FORCE_HLS_KEY, on);
 
   // src/js/features/tvdata/deps.js
-  var asItems4 = (res) => Array.isArray(res) ? res : res && Array.isArray(res.Items) ? res.Items : [];
+  var asItems5 = (res) => Array.isArray(res) ? res : res && Array.isArray(res.Items) ? res.Items : [];
   function fatalText(err) {
     const m = err && err.message ? String(err.message) : "";
     return m.replace(/(api_key|ApiKey)=[^&\s]+/gi, "$1=\u2026").slice(0, 200);
@@ -11862,7 +12120,7 @@
       imageUrl: (id, o = {}) => taggedImageUrl(tags, id, o),
       getBoxSetItems: async (id) => {
         const res = await getItems({ ParentId: id, Fields: "", EnableImages: false, EnableUserData: false });
-        return asItems4(res).map((x) => x.Id).filter(Boolean);
+        return asItems5(res).map((x) => x.Id).filter(Boolean);
       },
       loadTrailer: async (itemId2) => {
         try {
@@ -11884,7 +12142,7 @@
           const res = await requestJson("GET", "/Items", {
             params: { userId: getUserId(), Ids: list.join(","), Fields: "Overview", EnableImages: false, EnableUserData: false }
           });
-          for (const it of asItems4(res)) if (it && it.Id) out.set(it.Id, { overview: typeof it.Overview === "string" ? it.Overview : "" });
+          for (const it of asItems5(res)) if (it && it.Id) out.set(it.Id, { overview: typeof it.Overview === "string" ? it.Overview : "" });
         } catch (e) {
           console.warn("[LenzFlix] live itemDetails", fatalText(e));
         }
@@ -11985,7 +12243,7 @@
   var BLOCK = ".lfx-modal-open,.lfx-themepicker-open,.lfx-sheet-open,.lfx-menu-open,.lfx-prime-search-open";
   var gen = 0;
   var waitTimer4 = null;
-  var inst2 = null;
+  var inst3 = null;
   var ui = null;
   var themeOff = null;
   var saverOff = null;
@@ -11999,8 +12257,8 @@
   };
   initUnlock();
   function disposeInstance() {
-    const cur3 = inst2;
-    inst2 = null;
+    const cur3 = inst3;
+    inst3 = null;
     if (!cur3) return;
     try {
       cur3.instance.dispose();
@@ -12012,9 +12270,9 @@
     if (!themeOff) themeOff = onThemeChange(onTheme);
     if (!saverOff) {
       const rel = () => {
-        if (inst2 && isDataSaver("tvwarm")) {
+        if (inst3 && isDataSaver("tvwarm")) {
           try {
-            inst2.instance.releaseWarm();
+            inst3.instance.releaseWarm();
           } catch {
           }
         }
@@ -12118,9 +12376,9 @@
         toast("Wiedergabe konnte nicht gestartet werden");
       } catch {
       }
-      if (ui && inst2 && inst2.ready) {
+      if (ui && inst3 && inst3.ready) {
         try {
-          if (!inst2.instance.isOn() && !inst2.pip) inst2.instance.start();
+          if (!inst3.instance.isOn() && !inst3.pip) inst3.instance.start();
         } catch {
         }
       }
@@ -12144,7 +12402,7 @@
       onFatal: ret(hooks.fatal),
       onStopped: ret(hooks.stopped),
       onPip: ret((active7) => {
-        if (inst2) inst2.pip = Boolean(active7);
+        if (inst3) inst3.pip = Boolean(active7);
       })
     });
   }
@@ -12182,8 +12440,8 @@
     let early = false;
     let instance = null;
     const finishReady = () => {
-      if (!ui || !inst2 || inst2.instance !== instance) return;
-      inst2.ready = true;
+      if (!ui || !inst3 || inst3.instance !== instance) return;
+      inst3.ready = true;
       ui.boot.remove();
       ui.root.classList.remove("is-loading");
       try {
@@ -12203,7 +12461,7 @@
         if (ui) showFallback(err);
       },
       stopped: ({ reason } = {}) => {
-        if (ui || !inst2 || reason === "leave") return;
+        if (ui || !inst3 || reason === "leave") return;
         disposeInstance();
         unwatchTheme();
         removeAddonCss(ADDON);
@@ -12219,7 +12477,7 @@
         }
         return;
       }
-      inst2 = { instance, ready: false, pip: false };
+      inst3 = { instance, ready: false, pip: false };
       if (early) finishReady();
     } catch (e) {
       if (myGen === gen && ui) showFallback(e);
@@ -12239,14 +12497,14 @@
     tab2.prepend(ui.root);
     html().classList.add(ON_CLASS5);
     watchTheme();
-    if (inst2 && inst2.instance) {
-      if (inst2.ready) {
+    if (inst3 && inst3.instance) {
+      if (inst3.ready) {
         ui.boot.remove();
         ui.root.classList.remove("is-loading");
       }
       try {
-        inst2.instance.resume(ui.root);
-        if (inst2.ready && !inst2.pip && !inst2.instance.isOn()) inst2.instance.start();
+        inst3.instance.resume(ui.root);
+        if (inst3.ready && !inst3.pip && !inst3.instance.isOn()) inst3.instance.start();
       } catch (e) {
         console.warn("[LenzFlix] tvmode resume", fatalText(e));
         restartBoot();
@@ -12296,17 +12554,17 @@
       gen += 1;
       clearTimeout(waitTimer4);
       waitTimer4 = null;
-      if (inst2) {
+      if (inst3) {
         let kept = false;
         try {
-          kept = inst2.instance.suspend() === true;
+          kept = inst3.instance.suspend() === true;
         } catch (e) {
           console.warn("[LenzFlix] tvmode suspend", fatalText(e));
         }
         if (!kept) disposeInstance();
       }
       teardownUi();
-      if (!inst2) unwatchTheme();
+      if (!inst3) unwatchTheme();
     }
   };
   var page_default = tvModeFeature;
@@ -12507,15 +12765,15 @@
       const host = h("div", { class: "lfx-srv-host" });
       const viewOffs = [];
       let alive = true;
-      let inst4 = null;
+      let inst5 = null;
       viewOffs.push(() => {
         alive = false;
-        if (inst4) {
+        if (inst5) {
           try {
-            inst4.dispose();
+            inst5.dispose();
           } catch {
           }
-          inst4 = null;
+          inst5 = null;
         }
       });
       const deps = {
@@ -12541,11 +12799,11 @@
         if (ok && g && g.version === 1 && typeof g.create === "function") {
           try {
             const made = g.create(deps);
-            inst4 = made;
+            inst5 = made;
             host.replaceChildren(made.el);
             return;
           } catch {
-            inst4 = null;
+            inst5 = null;
           }
         }
         host.replaceChildren(
@@ -13501,16 +13759,16 @@
       const backEl = h("button", { type: "button", class: "lfx-plus-mhead__back", "aria-label": "Zur\xFCck", hidden: true });
       backEl.innerHTML = ICONS3.back;
       backEl.addEventListener("click", () => window.history.back());
-      const titleEl2 = h("h1", { class: "lfx-plus-mhead__title" });
+      const titleEl3 = h("h1", { class: "lfx-plus-mhead__title" });
       const tv = h("a", { class: "lfx-plus-mhead__tv", href: tvModeHref, "aria-label": "TV", title: "TV", dataset: { key: "tv" } });
       tv.innerHTML = ICONS3.tvmode;
       tv.addEventListener("click", () => window.dispatchEvent(new CustomEvent("lfx:tvmode-intent")));
       const ds = createDataSaverButton({ className: "lfx-plus-mhead__ds" });
-      root7.append(backEl, titleEl2, ds, tv);
+      root7.append(backEl, titleEl3, ds, tv);
       state11.tvEl = tv;
       state11.root = root7;
       state11.backEl = backEl;
-      state11.titleEl = titleEl2;
+      state11.titleEl = titleEl3;
       document.documentElement.classList.add(ON_CLASS7);
       window.addEventListener("scroll", onScroll3, { passive: true });
       state11.cleanups.push(() => window.removeEventListener("scroll", onScroll3));
@@ -13638,7 +13896,7 @@
   var switcher_default = plusSwitcher;
 
   // src/js/shared/hub.js
-  var asItems5 = (res) => Array.isArray(res) ? res : res && Array.isArray(res.Items) ? res.Items : [];
+  var asItems6 = (res) => Array.isArray(res) ? res : res && Array.isArray(res.Items) ? res.Items : [];
   function hubTypes(lib) {
     switch (lib && lib.collectionType) {
       case "movies":
@@ -13652,7 +13910,7 @@
     }
   }
   async function loadResume(lib, types) {
-    const list = asItems5(await getResume({
+    const list = asItems6(await getResume({
       ...BASE_PARAMS,
       ParentId: lib.id,
       MediaTypes: "Video",
@@ -13670,7 +13928,7 @@
       IncludeItemTypes: types.items,
       Recursive: true,
       ...params
-    }).then(asItems5);
+    }).then(asItems6);
     const defs = [
       { id: `${lib.id}-resume`, title: "Weiterschauen", kind: "resume", load: () => loadResume(lib, types) },
       {
@@ -13683,7 +13941,7 @@
           IncludeItemTypes: types.items,
           GroupItems: true,
           Limit: 20
-        }).then(asItems5)
+        }).then(asItems6)
       },
       {
         id: `${lib.id}-toprated`,
@@ -13694,7 +13952,7 @@
     ];
     let genres;
     try {
-      genres = await cached(homeKey(getUserId(), "hubgenres", lib.id), async () => asItems5(await getJson("/Genres", {
+      genres = await cached(homeKey(getUserId(), "hubgenres", lib.id), async () => asItems6(await getJson("/Genres", {
         userId: getUserId(),
         ParentId: lib.id,
         IncludeItemTypes: types.items,
@@ -13743,7 +14001,7 @@
       IncludeItemTypes: types.items,
       Recursive: true,
       ...params
-    }).then(asItems5);
+    }).then(asItems6);
     const [latest, random] = await Promise.all([
       q({ SortBy: "DateCreated", SortOrder: "Descending", Limit: 30 }).catch(() => []),
       q({ SortBy: "Random", Limit: 40 }).catch(() => [])
@@ -13941,7 +14199,7 @@
   // src/js/features/plus/hero.js
   var HERO_INTERVAL = 7e3;
   var HERO_FIELDS3 = `${BASE_PARAMS.Fields},Taglines`;
-  var asItems6 = (res) => Array.isArray(res) ? res : res && Array.isArray(res.Items) ? res.Items : [];
+  var asItems7 = (res) => Array.isArray(res) ? res : res && Array.isArray(res.Items) ? res.Items : [];
   var CHEVRON2 = '<svg viewBox="0 0 14 27" aria-hidden="true" focusable="false"><polyline points="1.5,1.5 12.5,13.5 1.5,25.5" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>';
   function taglineFor(item) {
     const t = Array.isArray(item.Taglines) ? item.Taglines.find(Boolean) : "";
@@ -13969,7 +14227,7 @@
       IncludeItemTypes: "Movie,Series",
       Recursive: true,
       ...params
-    }).then(asItems6);
+    }).then(asItems7);
     const [latest, random] = await Promise.all([
       q({ SortBy: "DateCreated", SortOrder: "Descending", Limit: 30 }).catch(() => []),
       q({ SortBy: "Random", Limit: 40 }).catch(() => [])
@@ -14171,8 +14429,8 @@
   }
 
   // src/js/shared/collections.js
-  var asItems7 = (res) => Array.isArray(res) ? res : res && Array.isArray(res.Items) ? res.Items : [];
-  var FIELDS2 = "ChildCount,ImageTags,BackdropImageTags";
+  var asItems8 = (res) => Array.isArray(res) ? res : res && Array.isArray(res.Items) ? res.Items : [];
+  var FIELDS3 = "ChildCount,ImageTags,BackdropImageTags";
   function pickImage(b) {
     const tags = b.ImageTags || {};
     const bd = Array.isArray(b.BackdropImageTags) ? b.BackdropImageTags[0] : null;
@@ -14186,12 +14444,12 @@
       const q = (params) => getItems({
         IncludeItemTypes: "BoxSet",
         Recursive: true,
-        Fields: FIELDS2,
+        Fields: FIELDS3,
         ImageTypeLimit: 1,
         EnableImageTypes: "Primary,Backdrop,Thumb",
         EnableUserData: false,
         ...params
-      }).then(asItems7);
+      }).then(asItems8);
       let list = tag ? await q({ Tags: tag, SortBy: "SortName", SortOrder: "Ascending" }) : [];
       if (!list.length) {
         const all = await q({ SortBy: "SortName", SortOrder: "Ascending" });
@@ -15321,7 +15579,7 @@
     const r = parseLfxRoute(route);
     return r.kind === "browse" && r.lib ? { lib: r.lib, genre: r.genre } : null;
   };
-  var asItems8 = (res) => Array.isArray(res) ? res : res && Array.isArray(res.Items) ? res.Items : [];
+  var asItems9 = (res) => Array.isArray(res) ? res : res && Array.isArray(res.Items) ? res.Items : [];
   function dispose2() {
     const s = state14;
     state14 = null;
@@ -15377,7 +15635,7 @@
         Limit: PAGE5
       });
       if (stale()) return;
-      const items = asItems8(res);
+      const items = asItems9(res);
       putItems(items);
       s.total = res && typeof res.TotalRecordCount === "number" ? res.TotalRecordCount : null;
       s.items.push(...items);
@@ -15451,7 +15709,7 @@
     }
     reload(s);
     try {
-      const genres = asItems8(await getJson("/Genres", {
+      const genres = asItems9(await getJson("/Genres", {
         userId: getUserId(),
         ParentId: s.libId,
         IncludeItemTypes: s.types,
@@ -15507,14 +15765,14 @@
   };
 
   // src/js/shared/search.js
-  var asItems9 = (res) => Array.isArray(res) ? res : res && Array.isArray(res.Items) ? res.Items : [];
+  var asItems10 = (res) => Array.isArray(res) ? res : res && Array.isArray(res.Items) ? res.Items : [];
   var MIN_LEN = 2;
   async function searchItems(q, { limit = 40, signal } = {}) {
     const out = { titles: [], movies: [], series: [], episodes: [], people: [] };
     const term = String(q == null ? "" : q).trim();
     if (term.length < MIN_LEN) return out;
     const userId = getUserId();
-    const get = (path, params) => getJson(path, { userId, ...params }, { signal }).then(asItems9);
+    const get = (path, params) => getJson(path, { userId, ...params }, { signal }).then(asItems10);
     const soft2 = (e) => {
       if (e && e.name === "AbortError") throw e;
       return [];
@@ -15534,7 +15792,7 @@
   async function tileFor(genre, parentId) {
     const own2 = genre.ImageTags && (genre.ImageTags.Thumb ? "Thumb" : genre.ImageTags.Primary ? "Primary" : null);
     if (own2) return { id: genre.Id, type: own2, tag: genre.ImageTags[own2] };
-    const top = asItems9(await getItems({
+    const top = asItems10(await getItems({
       ParentId: parentId || void 0,
       GenreIds: genre.Id,
       IncludeItemTypes: "Movie,Series",
@@ -15559,7 +15817,7 @@
       SortBy: "SortName",
       Fields: "PrimaryImageAspectRatio"
     });
-    const genres = asItems9(res).filter((g) => g && g.Id && g.Name).slice(0, limit);
+    const genres = asItems10(res).filter((g) => g && g.Id && g.Name).slice(0, limit);
     return Promise.all(genres.map(async (g) => {
       let imageUrl2 = null;
       try {
@@ -17109,7 +17367,7 @@
   var TRAILER_DELAY_MS = 3e3;
   var IMG_FADE_MS2 = 1e3;
   var TEXT_FADE_MS2 = 350;
-  var FIELDS3 = "Overview,Genres,OfficialRating,ProductionYear,RunTimeTicks,ChildCount,DateCreated,RemoteTrailers,LocalTrailerCount";
+  var FIELDS4 = "Overview,Genres,OfficialRating,ProductionYear,RunTimeTicks,ChildCount,DateCreated,RemoteTrailers,LocalTrailerCount";
   var FIRST_KEY = "lfx-prime-hero-first";
   var NS2 = "http://www.w3.org/2000/svg";
   function svg8(html2, cls) {
@@ -17157,7 +17415,7 @@
     return p;
   }
   async function loadHomePool() {
-    const base = { Recursive: true, IncludeItemTypes: "Movie,Series", ImageTypes: "Logo,Backdrop", Fields: FIELDS3, EnableUserData: true, Limit: 40 };
+    const base = { Recursive: true, IncludeItemTypes: "Movie,Series", ImageTypes: "Logo,Backdrop", Fields: FIELDS4, EnableUserData: true, Limit: 40 };
     const [latest, random] = await Promise.all([
       getItems({ ...base, SortBy: "DateCreated", SortOrder: "Descending" }).catch(() => null),
       getItems({ ...base, SortBy: "Random" }).catch(() => null)
@@ -18074,7 +18332,7 @@
   var TOP_GUARD = 72;
   var HEADER_H = 80;
   var USER_SCROLL_QUIET_MS = 400;
-  var FIELDS4 = "Overview,Genres,OfficialRating,ProductionYear,RunTimeTicks,ChildCount,CommunityRating,RemoteTrailers,LocalTrailerCount,UserData,ImageTags,BackdropImageTags";
+  var FIELDS5 = "Overview,Genres,OfficialRating,ProductionYear,RunTimeTicks,ChildCount,CommunityRating,RemoteTrailers,LocalTrailerCount,UserData,ImageTags,BackdropImageTags";
   var hoverCapable2 = () => typeof window.matchMedia === "function" && window.matchMedia("(hover:hover) and (pointer:fine)").matches;
   var reducedMotion3 = () => typeof window.matchMedia === "function" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
   function popupGeometry(r, vw, vh, infoH = 0) {
@@ -18107,7 +18365,7 @@
   var blocked3 = () => holdOpen2() || document.documentElement.classList.contains("lfx-modal-open") || Boolean(document.querySelector(".dialogContainer")) || document.hidden;
   function loadDetail(id) {
     return cached(`lfx:prime:hover:${id}`, async () => {
-      const it = await getItem(id, { Fields: FIELDS4 });
+      const it = await getItem(id, { Fields: FIELDS5 });
       if (it) putItems([it]);
       return it;
     }, 5 * 6e4);
@@ -19980,7 +20238,7 @@
   var TYPE_MS = 46;
   var CHANNEL_SWAP_MS = 220;
   var CHANNEL_END_MS = 520;
-  var FIELDS5 = "Overview,Genres,OfficialRating,ProductionYear,RunTimeTicks,ChildCount,DateCreated";
+  var FIELDS6 = "Overview,Genres,OfficialRating,ProductionYear,RunTimeTicks,ChildCount,DateCreated";
   var FIRST_KEY2 = "lfx-retro-hero-first";
   var MAX_NAME = 22;
   var reducedMotion6 = () => typeof window.matchMedia === "function" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -20036,7 +20294,7 @@
     }
   }
   async function fetchHomePool2() {
-    const base = { Recursive: true, IncludeItemTypes: "Movie,Series", ImageTypes: "Logo,Backdrop", Fields: FIELDS5, EnableUserData: true, Limit: 40 };
+    const base = { Recursive: true, IncludeItemTypes: "Movie,Series", ImageTypes: "Logo,Backdrop", Fields: FIELDS6, EnableUserData: true, Limit: 40 };
     const [latest, random] = await Promise.all([
       getItems({ ...base, SortBy: "DateCreated", SortOrder: "Descending" }).catch(() => null),
       getItems({ ...base, SortBy: "Random" }).catch(() => null)
@@ -21292,7 +21550,7 @@
   var DEBOUNCE_MS3 = 300;
   var MIN_LEN4 = 2;
   var state23 = null;
-  var asItems10 = (res) => Array.isArray(res) ? res : res && Array.isArray(res.Items) ? res.Items : [];
+  var asItems11 = (res) => Array.isArray(res) ? res : res && Array.isArray(res.Items) ? res.Items : [];
   var routeQ2 = (route) => {
     const r = parseLfxRoute(route);
     return r.kind === "search" ? r.q || "" : null;
@@ -21350,7 +21608,7 @@
         SortBy: "DateCreated",
         SortOrder: "Descending",
         Limit: 14
-      }).then(asItems10).catch(() => [])
+      }).then(asItems11).catch(() => [])
     ]);
     if (stale()) return;
     const parts = [];
@@ -21578,7 +21836,7 @@
     const r = parseLfxRoute(route);
     return r.kind === "browse" && r.lib ? { lib: r.lib, genre: r.genre } : null;
   };
-  var asItems11 = (res) => Array.isArray(res) ? res : res && Array.isArray(res.Items) ? res.Items : [];
+  var asItems12 = (res) => Array.isArray(res) ? res : res && Array.isArray(res.Items) ? res.Items : [];
   function fileName2(item) {
     const base = String(item.Name || "").toUpperCase().replace(/[^A-Z0-9ÄÖÜß \-_.]/g, "").trim() || "OHNE NAME";
     const ext = item.Type === "Series" ? "SER" : item.Type === "BoxSet" ? "BOX" : item.Type === "Movie" ? "MOV" : "VID";
@@ -21692,7 +21950,7 @@
       });
       if (stale()) return;
       if (s.builtList !== wantList(s)) rerender(s);
-      const items = asItems11(res);
+      const items = asItems12(res);
       putItems(items);
       s.total = res && typeof res.TotalRecordCount === "number" ? res.TotalRecordCount : null;
       s.items.push(...items);
@@ -21820,7 +22078,7 @@
     }
     reload2(s);
     try {
-      const list = asItems11(await getJson("/Genres", {
+      const list = asItems12(await getJson("/Genres", {
         userId: getUserId(),
         ParentId: s.libId,
         IncludeItemTypes: s.types,
@@ -21981,7 +22239,7 @@
   var POPUP_W = 320;
   var GAP2 = 10;
   var EDGE3 = 12;
-  var FIELDS6 = "Genres,ProductionYear,RunTimeTicks,ChildCount,RemoteTrailers,LocalTrailerCount,UserData,ImageTags,BackdropImageTags,OfficialRating";
+  var FIELDS7 = "Genres,ProductionYear,RunTimeTicks,ChildCount,RemoteTrailers,LocalTrailerCount,UserData,ImageTags,BackdropImageTags,OfficialRating";
   var hoverCapable3 = () => typeof window.matchMedia === "function" && window.matchMedia("(hover:hover) and (pointer:fine)").matches;
   var reducedMotion7 = () => typeof window.matchMedia === "function" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
   function placePopup(r, vw, vh, w, ph) {
@@ -22006,7 +22264,7 @@
   );
   function loadDetail2(id) {
     return cached(`lfx:retro:hover:${id}`, async () => {
-      const it = await getItem(id, { Fields: FIELDS6 });
+      const it = await getItem(id, { Fields: FIELDS7 });
       if (it) putItems([it]);
       return it;
     }, 5 * 6e4);
@@ -23159,13 +23417,13 @@
       if (e.key === "Tab") {
         if (e.target === input && input.value.trim() && !/\s/.test(input.value.trim())) {
           e.preventDefault();
-          const matches = complete(input.value.trim());
-          if (matches.length === 1) input.value = `${matches[0]} `;
-          else if (matches.length > 1) {
-            let prefix = matches[0];
-            for (const m of matches) while (!m.startsWith(prefix)) prefix = prefix.slice(0, -1);
+          const matches2 = complete(input.value.trim());
+          if (matches2.length === 1) input.value = `${matches2[0]} `;
+          else if (matches2.length > 1) {
+            let prefix = matches2[0];
+            for (const m of matches2) while (!m.startsWith(prefix)) prefix = prefix.slice(0, -1);
             if (prefix.length > input.value.trim().length) input.value = prefix;
-            else print(matches.join("  "));
+            else print(matches2.join("  "));
           }
           return;
         }
@@ -23324,7 +23582,7 @@
     let el4 = null;
     let canvas = null;
     let ctx2 = null;
-    let titleEl2 = null;
+    let titleEl3 = null;
     let raf3 = 0;
     let lastFrame = 0;
     let drops = [];
@@ -23387,7 +23645,7 @@
       flashTitle(Date.now());
     }
     function flashTitle(t) {
-      if (!titleEl2 || t < nextFlash) return;
+      if (!titleEl3 || t < nextFlash) return;
       const titles = (() => {
         try {
           return getTitles();
@@ -23396,10 +23654,10 @@
         }
       })();
       const pool = ["LENZ//84", ...titles.slice(0, 20)];
-      titleEl2.textContent = Math.random() < 0.4 ? pool[0] : pool[Math.floor(Math.random() * pool.length)];
-      titleEl2.classList.remove("is-flash");
-      void titleEl2.offsetWidth;
-      titleEl2.classList.add("is-flash");
+      titleEl3.textContent = Math.random() < 0.4 ? pool[0] : pool[Math.floor(Math.random() * pool.length)];
+      titleEl3.classList.remove("is-flash");
+      void titleEl3.offsetWidth;
+      titleEl3.classList.add("is-flash");
       nextFlash = t + 5e3 + Math.random() * 4e3;
     }
     function onResize2() {
@@ -23451,8 +23709,8 @@
         return false;
       }
       ctx2 = c;
-      titleEl2 = h("div", { class: "lfx-retro-rain__title", "aria-hidden": "true" });
-      el4 = h("div", { id: RAIN_ID, class: "lfx-retro-rain", role: "presentation", "aria-hidden": "true" }, [canvas, titleEl2]);
+      titleEl3 = h("div", { class: "lfx-retro-rain__title", "aria-hidden": "true" });
+      el4 = h("div", { id: RAIN_ID, class: "lfx-retro-rain", role: "presentation", "aria-hidden": "true" }, [canvas, titleEl3]);
       document.body.append(el4);
       active7 = true;
       lastMove = null;
@@ -23477,7 +23735,7 @@
       window.removeEventListener("resize", onResize2);
       document.removeEventListener("visibilitychange", onVisibility);
       if (el4) el4.remove();
-      el4 = canvas = ctx2 = titleEl2 = null;
+      el4 = canvas = ctx2 = titleEl3 = null;
       drops = [];
       lastInput = Date.now();
       try {
@@ -23858,15 +24116,15 @@
   // src/js/features/store/data.js
   var PAGE_SIZE2 = 500;
   var TTL_MS3 = 5 * 60 * 1e3;
-  var FIELDS7 = "Overview,Genres,OfficialRating,ProductionYear,DateCreated,RunTimeTicks,CommunityRating,ChildCount,SortName,BackdropImageTags,PrimaryImageAspectRatio";
-  var asItems12 = (res) => Array.isArray(res) ? res : res && Array.isArray(res.Items) ? res.Items : [];
+  var FIELDS8 = "Overview,Genres,OfficialRating,ProductionYear,DateCreated,RunTimeTicks,CommunityRating,ChildCount,SortName,BackdropImageTags,PrimaryImageAspectRatio";
+  var asItems13 = (res) => Array.isArray(res) ? res : res && Array.isArray(res.Items) ? res.Items : [];
   async function fetchAllTitles() {
     const out = [];
     for (let start10 = 0; ; start10 += PAGE_SIZE2) {
       const res = await getItems({
         Recursive: true,
         IncludeItemTypes: "Movie,Series",
-        Fields: FIELDS7,
+        Fields: FIELDS8,
         EnableUserData: true,
         ImageTypeLimit: 1,
         SortBy: "SortName",
@@ -23874,26 +24132,26 @@
         StartIndex: start10,
         Limit: PAGE_SIZE2
       });
-      const page2 = asItems12(res);
+      const page2 = asItems13(res);
       out.push(...page2);
       const total = res && typeof res.TotalRecordCount === "number" ? res.TotalRecordCount : null;
       if (page2.length < PAGE_SIZE2 || total !== null && out.length >= total) break;
     }
     return out;
   }
-  var soft = (p) => p.then(asItems12).catch(() => []);
+  var soft = (p) => p.then(asItems13).catch(() => []);
   function loadCatalog2() {
     return cached(`store:catalog:${getUserId() || "anon"}`, load5, TTL_MS3);
   }
   async function load5() {
     const [items, resume, favorites] = await Promise.all([
       fetchAllTitles(),
-      soft(getResume({ Limit: 12, MediaTypes: "Video", Fields: FIELDS7, EnableUserData: true, ImageTypeLimit: 1 })),
+      soft(getResume({ Limit: 12, MediaTypes: "Video", Fields: FIELDS8, EnableUserData: true, ImageTypeLimit: 1 })),
       soft(getItems({
         Recursive: true,
         Filters: "IsFavorite",
         IncludeItemTypes: "Movie,Series",
-        Fields: FIELDS7,
+        Fields: FIELDS8,
         EnableUserData: true,
         ImageTypeLimit: 1,
         SortBy: "SortName"
@@ -25094,7 +25352,7 @@
   var gen7 = 0;
   var waitTimer9 = null;
   var fadeTimer = null;
-  var inst3 = null;
+  var inst4 = null;
   var ui2 = null;
   var lastKey3 = null;
   var prof = null;
@@ -25106,16 +25364,16 @@
   var backBtn = null;
   var getBridge = () => bridge || (bridge = createCinemaBridge({ readTitle: jellyfinTitle }));
   function isPresenting() {
-    if (!xr.presenting || !inst3 || !inst3.instance) return false;
+    if (!xr.presenting || !inst4 || !inst4.instance) return false;
     try {
-      return typeof inst3.instance.isXr === "function" && Boolean(inst3.instance.isXr());
+      return typeof inst4.instance.isXr === "function" && Boolean(inst4.instance.isXr());
     } catch {
       return false;
     }
   }
-  var isPalast = () => palast.active && Boolean(inst3 && inst3.instance);
+  var isPalast = () => palast.active && Boolean(inst4 && inst4.instance);
   function releaseParked() {
-    const cur3 = inst3;
+    const cur3 = inst4;
     if (!cur3 || !cur3.parked) return;
     cur3.parked = false;
     try {
@@ -25133,7 +25391,7 @@
   function onXr(s) {
     xr.presenting = Boolean(s && s.presenting);
     xr.cinema = xr.presenting && Boolean(s.cinema);
-    if (!xr.presenting && inst3 && inst3.parked) {
+    if (!xr.presenting && inst4 && inst4.parked) {
       releaseParked();
       return;
     }
@@ -25150,7 +25408,7 @@
     else if (bridge && !xr.cinema) bridge.activate(false);
     if (palast.full && !backBtn) backBtn = mountBackButton({ onBack: () => {
       try {
-        inst3.instance.cinema2dSetFull(false);
+        inst4.instance.cinema2dSetFull(false);
       } catch {
       }
     } });
@@ -25158,7 +25416,7 @@
       backBtn.destroy();
       backBtn = null;
     }
-    if (!palast.active && !isPresenting() && inst3 && inst3.parked) releaseParked();
+    if (!palast.active && !isPresenting() && inst4 && inst4.parked) releaseParked();
   }
   function hasWebGL() {
     try {
@@ -25183,15 +25441,15 @@
     }
   };
   function clearDisposeTimer() {
-    if (inst3 && inst3.disposeTimer) {
-      clearTimeout(inst3.disposeTimer);
-      inst3.disposeTimer = null;
+    if (inst4 && inst4.disposeTimer) {
+      clearTimeout(inst4.disposeTimer);
+      inst4.disposeTimer = null;
     }
   }
   function disposeInstance2() {
-    const cur3 = inst3;
+    const cur3 = inst4;
     if (!cur3) return;
-    inst3 = null;
+    inst4 = null;
     clearTimeout(cur3.disposeTimer);
     if (cur3.unsubTheme) cur3.unsubTheme();
     if (cur3.offPlay) cur3.offPlay();
@@ -25241,7 +25499,7 @@
     const searchBtn = hudButton("lfx-store-btn--search", "Suche", "search");
     searchBtn.disabled = true;
     searchBtn.addEventListener("click", () => {
-      if (inst3 && inst3.instance) inst3.instance.openTerminal("");
+      if (inst4 && inst4.instance) inst4.instance.openTerminal("");
     });
     const classicBtn = hudButton("lfx-store-btn--classic", "Klassische Ansicht", "classic");
     classicBtn.addEventListener("click", () => {
@@ -25312,10 +25570,10 @@
     ui2.root.insertBefore(panel, ui2.hud);
   }
   function applyRoute(r) {
-    if (!inst3 || !inst3.instance || !r) return;
+    if (!inst4 || !inst4.instance || !r) return;
     try {
-      if (r.kind === "title" && r.id) inst3.instance.openItem(r.id);
-      else if (r.kind === "search") inst3.instance.openTerminal(r.q || "");
+      if (r.kind === "title" && r.id) inst4.instance.openItem(r.id);
+      else if (r.kind === "search") inst4.instance.openTerminal(r.q || "");
     } catch (e) {
       console.warn("[LenzFlix] store route", e && e.message);
     }
@@ -25399,7 +25657,7 @@
       onProgress: ret2((f, label) => setProgress2(f, label)),
       onReady: ret2(() => {
         if (!ui2) return;
-        if (inst3) inst3.ready = true;
+        if (inst4) inst4.ready = true;
         setProgress2(1);
         ui2.searchBtn.disabled = false;
         ui2.stage.classList.add("is-ready");
@@ -25516,7 +25774,7 @@
       const dropCatalog = () => clearCache("store:catalog:");
       window.addEventListener("lfx:play", dropCatalog);
       entry.offPlay = () => window.removeEventListener("lfx:play", dropCatalog);
-      inst3 = entry;
+      inst4 = entry;
       const cur3 = storeHomeRoute(parseCurrent());
       if (viewKey(cur3) !== viewKey(route)) applyRoute(cur3);
     } catch (e) {
@@ -25524,11 +25782,11 @@
     }
   }
   function rebuild(on) {
-    if (!ui2 || !inst3 || !shown) return;
+    if (!ui2 || !inst4 || !shown) return;
     savePrefs2({ bigCovers: Boolean(on) });
     const g = gen7;
     setTimeout(() => {
-      if (g !== gen7 || !ui2 || !inst3 || !shown) return;
+      if (g !== gen7 || !ui2 || !inst4 || !shown) return;
       disposeInstance2();
       attachLoading();
       ui2.searchBtn.disabled = true;
@@ -25558,7 +25816,7 @@
       ui2.loading.remove();
       ui2.searchBtn.disabled = false;
       stage.classList.add("is-ready");
-      inst3.parked = false;
+      inst4.parked = false;
       clearDisposeTimer();
       if (bridge) bridge.activate(false);
     } catch (e) {
@@ -25566,7 +25824,7 @@
       return false;
     }
     try {
-      if (typeof inst3.instance.leaveCinema === "function") inst3.instance.leaveCinema("home");
+      if (typeof inst4.instance.leaveCinema === "function") inst4.instance.leaveCinema("home");
     } catch (e) {
       console.warn("[LenzFlix] store leaveCinema", e && e.message);
     }
@@ -25579,9 +25837,9 @@
     root6().classList.add(ON_CLASS21);
     shown = true;
     const r = storeHomeRoute(route);
-    if (inst3 && inst3.instance && inst3.uid !== getUserId()) disposeInstance2();
-    if (inst3 && inst3.instance) {
-      if (inst3.parked) {
+    if (inst4 && inst4.instance && inst4.uid !== getUserId()) disposeInstance2();
+    if (inst4 && inst4.instance) {
+      if (inst4.parked) {
         if ((isPresenting() || isPalast()) && reattachParked()) {
           applyRoute(r);
           return;
@@ -25589,15 +25847,15 @@
         releaseParked();
       }
       clearDisposeTimer();
-      if (inst3.ready) {
+      if (inst4.ready) {
         ui2.loading.remove();
         ui2.searchBtn.disabled = false;
         ui2.stage.classList.add("is-ready");
       }
       try {
-        if (!inst3.suspended) inst3.instance.suspend();
-        inst3.suspended = false;
-        inst3.instance.resume(ui2.stage);
+        if (!inst4.suspended) inst4.instance.suspend();
+        inst4.suspended = false;
+        inst4.instance.resume(ui2.stage);
       } catch (e) {
         console.warn("[LenzFlix] store resume", e && e.message);
         disposeInstance2();
@@ -25664,7 +25922,7 @@
         ensure9(route);
         return;
       }
-      if (ui2 && inst3 && shown) applyRoute(storeHomeRoute(route));
+      if (ui2 && inst4 && shown) applyRoute(storeHomeRoute(route));
       else ensure9(route);
     },
     unmount() {
@@ -25672,30 +25930,30 @@
       clearTimeout(waitTimer9);
       waitTimer9 = null;
       lastKey3 = null;
-      if (inst3 && inst3.instance && !inst3.parked) {
+      if (inst4 && inst4.instance && !inst4.parked) {
         let parkedNow = false;
         if ((isPresenting() && xr.cinema || isPalast()) && ui2 && ui2.stage) {
           try {
             parkStage(ui2.stage, { visible: !isPresenting() });
-            inst3.parked = true;
+            inst4.parked = true;
             parkedNow = true;
             clearDisposeTimer();
             getBridge().activate(true);
           } catch (e) {
             console.warn("[LenzFlix] store park", e && e.message);
-            inst3.parked = false;
+            inst4.parked = false;
           }
         }
         if (!parkedNow) {
           try {
-            inst3.instance.suspend();
-            inst3.suspended = true;
+            inst4.instance.suspend();
+            inst4.suspended = true;
           } catch (e) {
             console.warn("[LenzFlix] store suspend", e && e.message);
           }
           clearUltraGuard();
           clearDisposeTimer();
-          inst3.disposeTimer = setTimeout(disposeInstance2, SUSPEND_MS);
+          inst4.disposeTimer = setTimeout(disposeInstance2, SUSPEND_MS);
         }
       }
       teardownUi2();
@@ -25738,7 +25996,7 @@
   var storeFeatures = [home_default5, bar_default];
 
   // src/js/features/index.js
-  var features2 = [themeroute_default, nav_default, mobilenav_default, tvbtn_default, dsbtn_default, profilemenu_default, osdcenter_default, autonext_default, playerbg_default, home_default, hovercard_default, modal_default, library_default, mylist_default, newpopular_default, ...tvmodeFeatures, contextmenu_default, secretmenu_default, statshint_default, sabback_default, ...plusFeatures, ...primeFeatures, ...retroFeatures, ...storeFeatures];
+  var features2 = [themeroute_default, nav_default, mobilenav_default, tvbtn_default, dsbtn_default, profilemenu_default, osdcenter_default, autonext_default, tvlatest_default, playerbg_default, home_default, hovercard_default, modal_default, library_default, mylist_default, newpopular_default, ...tvmodeFeatures, contextmenu_default, secretmenu_default, statshint_default, sabback_default, ...plusFeatures, ...primeFeatures, ...retroFeatures, ...storeFeatures];
 
   // src/js/main.js
   var WATCH_MS = 3e3;

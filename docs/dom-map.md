@@ -80,6 +80,7 @@ Quellen:
 - Titel: `.sectionTitleContainer.sectionTitleContainer-cards.padded-left` → (`a.more.sectionTitleTextButton` →) `h2.sectionTitle.sectionTitle-cards`.
 - Scroller: `.emby-scroller.padded-top-focusscale.padded-bottom-focusscale` → `.itemsContainer.scrollSlider.focuscontainer-x.animatedScrollX`. Die Scroll-Buttons sind `.emby-scrollbuttons` → `.emby-scrollbuttons-button[data-direction]`.
 - Sektionstitel live: „Meine Medien“ (Bibliothekskacheln, overflowBackdropCard), „Weiterschauen“, „Weiterhören“, „Weiterlesen“, „Als Nächstes“, „Kürzlich hinzugefügt in Filme/Serien“ (overflowPortraitCard).
+- „Kürzlich hinzugefügt“ ist verschachtelt: `.verticalSection.sectionN` → je Bibliothek ein `div.verticalSection(.hide)` (Reihenfolge `/UserViews` ohne `LatestItemsExcludes` und ohne playlists/livetv/boxsets/channels/folders) mit eigenem Titel und `.itemsContainer` (Properties `fetchData`/`getItemsHtml`/`parentContainer`). Im TV-Layout ist der Titel ein schlichtes `h2` ohne Link. Quelle: jellyfin-web `recentlyAdded.ts` (Quelltext geprüft 04.12.2026, nicht live). Genutzt von `tvlatest/tvlatest.js`.
 - Die Seite wird per Legacy-Controller gerendert, nicht per React-Reconciliation. Eigene Mount-Points (z. B. vor `.sections`) sind trotzdem sicherer als Eingriffe in fremde Knoten. Die Sektionen werden beim Wiederanzeigen neu gebaut.
 
 ## Karten ✅

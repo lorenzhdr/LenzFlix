@@ -101,7 +101,11 @@ Den Tunnel nur mit ausdrücklicher Zustimmung des Nutzers starten, weil er den D
 - Öffentliches Repo `lorenzhdr/LenzFlix` (Submodul `NetflixTheme` im Hauptrepo `Clausi_Projects`): nicht ungefragt committen/pushen/taggen. `charts-worker/wrangler.local.jsonc` (echte Domains, gitignored) nie committen.
 
 ## Aktueller Stand und offene Punkte
-Stand 02.12.2026 (1.23.1 veröffentlicht). Bei jedem Release aktualisieren, knapp halten.
+Stand 04.12.2026 (1.23.1 veröffentlicht, 1.23.2 auf Branch `claude/dreamy-lamport-2souco`, noch kein Tag). Bei jedem Release aktualisieren, knapp halten.
+- **1.23.2 „Neu hinzugefügt“ auch am TV (noch nicht getaggt; Vertrag `docs/js-contracts.md` „TV: Neu hinzugefügt (1.23.2)“):**
+  - Am LG läuft Jellyfins native Startseite (Hauptbundle parst auf Chromium 53 nicht), dort je Bibliothek eine Zeile. Kern `src/js/tvlatest/tvlatest.js` ersetzt nur `fetchData` der nativen Neuheiten-Container: erste Zeile je Typ gemischt („Neu hinzugefügt: Filme/Serien“), weitere `[]` → Jellyfin blendet sie aus; im Zweifel Original. Läuft im TV-Zusatzskript `lenzupnext.js` und als Feature `tvlatest` (`isTv()`), Marker `window.__lfxTvLatest`. `mergeLatest` liegt jetzt in `shared/latestmerge.js` (importfrei).
+  - Geprüft: 5096 Tests, Lint 0, nur `lenzflix.min.js`/`lenzupnext.min.js` geändert (TV-Modus/Store/CSS byte-gleich), Hauptbundle 548.973 B, Headless-Smoke des echten `lenzupnext.min.js` mit Jellyfin-Nachbau. Jellyfin-Interna nur aus dem Quelltext (master), nicht live.
+  - Offen: TV-Test am LG per Injector-URL `@<Commit>` vor dem Tag; danach Tag `v1.23.2`, Injector auf `@v1.23.2`.
 - **1.23.1 „Neu hinzugefügt“ über alle Bibliotheken (Tag `v1.23.1` auf cc4d030, 02.12., `main` gepusht, jsDelivr 9/9 byte-gleich):**
   - Startseiten-Zeilen `latest-movies`/`latest-series` (alle 2D-Designs) nahmen nur die erste Film-/Serienbibliothek.
   - Jetzt je Bibliothek `/Items/Latest` mit `ParentId`, zusammengeführt per `mergeLatest` (`rows/logic.js`), `LatestItemsExcludes` clientseitig, `getUser` mit 3-s-Grenze.
