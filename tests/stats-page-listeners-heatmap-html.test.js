@@ -8,7 +8,7 @@ let L;
 
 beforeAll(() => {
   window.__LFX_STATS_TEST__ = true;
-  new Function(readFileSync(resolve(DIR, 'app.js'), 'utf8'))();
+  for (const file of ['common.js', 'app.js']) new Function(readFileSync(resolve(DIR, file), 'utf8'))();
   L = window.LfxStats;
 });
 
@@ -81,7 +81,7 @@ describe('Heatmap-Textalternative', () => {
 
 describe('index.html und CSS', () => {
   const html = readFileSync(resolve(DIR, 'index.html'), 'utf8');
-  const css = readFileSync(resolve(DIR, 'app.css'), 'utf8');
+  const css = readFileSync(resolve(DIR, 'common.css'), 'utf8') + readFileSync(resolve(DIR, 'app.css'), 'utf8');
 
   it('main trägt kein aria-live (Ansagen laufen über role=status)', () => {
     expect(html).not.toMatch(/<main[^>]*aria-live/);

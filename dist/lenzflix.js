@@ -420,7 +420,7 @@
   }
 
   // src/js/core/version.js
-  var VERSION = "1.23.1";
+  var VERSION = "1.24.0";
 
   // src/js/core/themecss.js
   var CLASS = "lfx-theme-css";
@@ -3140,14 +3140,14 @@
   var TTL_MS = 5 * 60 * 1e3;
   var FAIL_TTL_MS = 30 * 1e3;
   function getChartsUrl() {
-    const clean2 = (raw2) => {
+    const clean = (raw2) => {
       const s = String(raw2 == null ? "" : raw2).trim().replace(/^["'\s]+|["'\s]+$/g, "").replace(/\/+$/, "");
       return /^https:\/\/[^\s"']+$/i.test(s) ? s : null;
     };
-    const fromConfig = clean2(window.LenzFlixConfig && window.LenzFlixConfig.chartsUrl);
+    const fromConfig = clean(window.LenzFlixConfig && window.LenzFlixConfig.chartsUrl);
     if (fromConfig) return fromConfig;
     try {
-      return clean2(getComputedStyle(document.documentElement).getPropertyValue("--lfx-charts-url"));
+      return clean(getComputedStyle(document.documentElement).getPropertyValue("--lfx-charts-url"));
     } catch {
       return null;
     }
@@ -3830,39 +3830,59 @@
     isStatsHref: () => isStatsHref,
     statsHref: () => statsHref
   });
-  function clean(raw2) {
+
+  // src/js/core/pagelink.js
+  function cleanPageUrl(raw2) {
     const s = String(raw2 == null ? "" : raw2).trim().replace(/^["'\s]+|["'\s]+$/g, "");
     if (!s || /[\s"'\\<>]/.test(s)) return null;
     if (/^https:\/\/[^/]/i.test(s)) return s;
     if (/^\/(?![/\\])/.test(s)) return s;
     return null;
   }
-  function getStatsUrl() {
-    const fromConfig = clean(window.LenzFlixConfig && window.LenzFlixConfig.statsUrl);
+  function getPageUrl(configKey, cssVar) {
+    const fromConfig = cleanPageUrl(window.LenzFlixConfig && window.LenzFlixConfig[configKey]);
     if (fromConfig) return fromConfig;
     try {
-      return clean(getComputedStyle(document.documentElement).getPropertyValue("--lfx-stats-url"));
+      return cleanPageUrl(getComputedStyle(document.documentElement).getPropertyValue(cssVar));
     } catch {
       return null;
     }
   }
-  function statsHref(theme2 = getTheme() || "flix") {
-    const url = getStatsUrl();
+  function themedHref(url, theme2) {
     if (!url) return null;
     return `${url}${url.includes("?") ? "&" : "?"}theme=${encodeURIComponent(theme2)}`;
   }
-  var STATS_LABEL = "Meine Statistik";
-  function isStatsHref(href) {
-    const stats = getStatsUrl();
-    if (!stats || !href) return false;
+  function isSamePage(href, url) {
+    if (!url || !href) return false;
     try {
       const a = new URL(href, window.location.href);
-      const b = new URL(stats, window.location.href);
+      const b = new URL(url, window.location.href);
       return a.origin === b.origin && a.pathname.replace(/\/+$/, "") === b.pathname.replace(/\/+$/, "");
     } catch {
       return false;
     }
   }
+
+  // src/js/core/stats.js
+  function getStatsUrl() {
+    return getPageUrl("statsUrl", "--lfx-stats-url");
+  }
+  function statsHref(theme2 = getTheme() || "flix") {
+    return themedHref(getStatsUrl(), theme2);
+  }
+  var STATS_LABEL = "Meine Statistik";
+  function isStatsHref(href) {
+    return isSamePage(href, getStatsUrl());
+  }
+
+  // src/js/core/queue.js
+  function getQueueUrl() {
+    return getPageUrl("queueUrl", "--lfx-queue-url");
+  }
+  function queueHref(theme2 = getTheme() || "flix") {
+    return themedHref(getQueueUrl(), theme2);
+  }
+  var QUEUE_LABEL = "Downloads";
 
   // src/js/core/ambient.js
   var ID4 = "lfx-ambient";
@@ -4154,11 +4174,13 @@
     }
     const more = state2.model.more;
     const statsUrl = statsLink();
+    const queueUrl = queueHref();
     {
       const all = navItems(state2.model);
       const entries = MENU_ORDER.map((k) => all.find((it) => it.key === k)).filter(Boolean).map((it) => h("a", { class: "lfx-nav__menu-item lfx-nav__menu-item--fold", role: "menuitem", href: it.href, hidden: true, dataset: { key: it.key } }, it.label));
       for (const m of more) entries.push(h("a", { class: "lfx-nav__menu-item", role: "menuitem", href: m.href, dataset: { id: m.id } }, m.label));
       if (statsUrl) entries.push(h("a", { class: "lfx-nav__menu-item lfx-nav__menu-item--account lfx-nav__menu-item--stats", role: "menuitem", href: statsUrl }, STATS_LABEL2));
+      if (queueUrl) entries.push(h("a", { class: "lfx-nav__menu-item lfx-nav__menu-item--account lfx-nav__menu-item--queue", role: "menuitem", href: queueUrl }, QUEUE_LABEL));
       const designBtn = h("button", { type: "button", class: "lfx-nav__menu-item lfx-nav__menu-item--account lfx-nav__menu-item--design", role: "menuitem" }, "Design-Einstellungen");
       entries.push(designBtn);
       const dsBtn = dataSaverAvailable() ? switchButton(dataSaverItem(), { className: "lfx-nav__menu-item lfx-nav__menu-item--account lfx-nav__menu-item--datasaver" }) : null;
@@ -4904,6 +4926,8 @@
     for (const m of model.more) items.push({ key: "more", label: m.label, href: m.href, id: m.id });
     const statsUrl = statsLink2();
     if (statsUrl) items.push({ key: "stats", label: STATS_LABEL3, href: statsUrl, external: true, account: true });
+    const queueUrl = queueHref();
+    if (queueUrl) items.push({ key: "queue", label: QUEUE_LABEL, href: queueUrl, external: true, account: true });
     items.push({ key: "design", label: "Design-Einstellungen", action: "design", account: true });
     if (dataSaverAvailable()) items.push({ key: "datasaver", label: "Datensparmodus", action: "datasaver", account: true });
     return items;
@@ -5122,8 +5146,8 @@
       { class: "lfx-mnav-overlay__list" },
       overlayItems(state3.model).map((it) => h("li", it.account ? { dataset: { lfxAccount: "" } } : null, [
         it.action === "datasaver" ? switchButton(dataSaverItem(), { className: "lfx-mnav-overlay__link lfx-mnav-overlay__link--datasaver", role: "switch" }) : it.action ? h("button", { type: "button", class: `lfx-mnav-overlay__link lfx-mnav-overlay__link--${it.action}`, dataset: { action: it.action } }, it.label) : (
-          // Externe Seite (Statistik): kein data-key, damit sie nie als aktiver Tab markiert wird
-          h("a", { class: `lfx-mnav-overlay__link${it.external ? " lfx-mnav-overlay__link--stats" : ""}`, href: it.href, ...it.external ? {} : { dataset: { key: it.key } } }, it.label)
+          // Externe Seite (Statistik, Downloads): kein data-key, damit sie nie als aktiver Tab markiert wird
+          h("a", { class: `lfx-mnav-overlay__link${it.external ? ` lfx-mnav-overlay__link--${it.key}` : ""}`, href: it.href, ...it.external ? {} : { dataset: { key: it.key } } }, it.label)
         )
       ]))
     );
@@ -5547,6 +5571,9 @@
     const g1 = [];
     if (getStatsUrl()) {
       g1.push({ key: "stats", label: "Meine Statistik", href: statsHref(theme2) || getStatsUrl(), className: "is-stats" });
+    }
+    if (getQueueUrl()) {
+      g1.push({ key: "queue", label: QUEUE_LABEL, href: queueHref(theme2) || getQueueUrl() });
     }
     g1.push({ key: "design", label: "Design-Einstellungen", onClick: () => openThemePicker({ returnFocus }) });
     if (DATASAVER_THEMES.includes(theme2 || getTheme() || "flix")) g1.push(dataSaverItem());
@@ -16963,10 +16990,12 @@
   }
   function buildFooter() {
     const href = statsHref("prime");
+    const queue = queueHref("prime");
     const picker = h("button", { type: "button", class: "lfx-prime-footer__link" }, "Design-Einstellungen");
     picker.addEventListener("click", () => openThemePicker({ returnFocus: picker }));
     const links = [
       href ? h("a", { class: "lfx-prime-footer__link", href }, STATS_LABEL) : null,
+      queue ? h("a", { class: "lfx-prime-footer__link", href: queue }, QUEUE_LABEL) : null,
       picker
     ];
     return h("footer", { class: "lfx-prime-footer" }, [

@@ -9,6 +9,7 @@ import { getViews, getUserId, isReady } from '../core/api.js';
 import { cached } from '../core/cache.js';
 import { isModern, isTv, isNavCompact } from '../core/layout.js';
 import * as stats from '../core/stats.js';
+import { queueHref, QUEUE_LABEL } from '../core/queue.js';
 import { isTheme } from '../core/theme.js';
 import { openThemePicker } from '../core/themepicker.js';
 import { dataSaverAvailable } from '../core/datasaver.js';
@@ -51,6 +52,8 @@ export function overlayItems(model) {
   for (const m of model.more) items.push({ key: 'more', label: m.label, href: m.href, id: m.id });
   const statsUrl = statsLink();
   if (statsUrl) items.push({ key: 'stats', label: STATS_LABEL, href: statsUrl, external: true, account: true });
+  const queueUrl = queueHref();
+  if (queueUrl) items.push({ key: 'queue', label: QUEUE_LABEL, href: queueUrl, external: true, account: true });
   items.push({ key: 'design', label: 'Design-Einstellungen', action: 'design', account: true });
   if (dataSaverAvailable()) items.push({ key: 'datasaver', label: 'Datensparmodus', action: 'datasaver', account: true });
   return items;
@@ -114,7 +117,7 @@ function isOpen() {
   return Boolean(state.overlay && !state.overlay.hidden);
 }
 
-/** Konto-Einträge (Statistik, Design, Datensparmodus) wohnen im Profilmenü, solange Jellyfins Profil-Knopf existiert. */
+/** Konto-Einträge (Statistik, Downloads, Design, Datensparmodus) wohnen im Profilmenü, solange Jellyfins Profil-Knopf existiert. */
 function syncAccountItems() {
   if (!state.overlay) return;
   const hide = Boolean(findProfileButton());
@@ -296,8 +299,8 @@ function render() {
     overlayItems(state.model).map((it) => h('li', it.account ? { dataset: { lfxAccount: '' } } : null, [
       it.action === 'datasaver' ? switchButton(dataSaverItem(), { className: 'lfx-mnav-overlay__link lfx-mnav-overlay__link--datasaver', role: 'switch' }) :
       it.action ? h('button', { type: 'button', class: `lfx-mnav-overlay__link lfx-mnav-overlay__link--${it.action}`, dataset: { action: it.action } }, it.label) :
-      // Externe Seite (Statistik): kein data-key, damit sie nie als aktiver Tab markiert wird
-      h('a', { class: `lfx-mnav-overlay__link${it.external ? ' lfx-mnav-overlay__link--stats' : ''}`, href: it.href, ...(it.external ? {} : { dataset: { key: it.key } }) }, it.label),
+      // Externe Seite (Statistik, Downloads): kein data-key, damit sie nie als aktiver Tab markiert wird
+      h('a', { class: `lfx-mnav-overlay__link${it.external ? ` lfx-mnav-overlay__link--${it.key}` : ''}`, href: it.href, ...(it.external ? {} : { dataset: { key: it.key } }) }, it.label),
     ])));
   const close = h('button', { type: 'button', class: 'lfx-mnav-overlay__close', 'aria-label': 'Schließen' }, '×');
   close.addEventListener('click', () => closeOverlay());

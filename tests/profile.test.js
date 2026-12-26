@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
-const h = vi.hoisted(() => ({ statsUrl: null, user: null, qc: true, qcCalls: 0 }));
+const h = vi.hoisted(() => ({ statsUrl: null, queueUrl: null, user: null, qc: true, qcCalls: 0 }));
 
 vi.mock('../src/js/core/api.js', () => ({
   getUser: vi.fn(async () => h.user),
@@ -21,6 +21,11 @@ vi.mock('../src/js/core/stats.js', () => ({
   getStatsUrl: vi.fn(() => h.statsUrl),
   statsHref: vi.fn((t) => (h.statsUrl ? `${h.statsUrl}?theme=${t}` : null)),
 }));
+vi.mock('../src/js/core/queue.js', () => ({
+  getQueueUrl: vi.fn(() => h.queueUrl),
+  queueHref: vi.fn((t) => (h.queueUrl ? `${h.queueUrl}?theme=${t}` : null)),
+  QUEUE_LABEL: 'Downloads',
+}));
 vi.mock('../src/js/core/themepicker.js', () => ({ openThemePicker: vi.fn() }));
 
 import { profileEntries, logout, getUserChip, quickConnectEnabled } from '../src/js/shared/profile.js';
@@ -34,6 +39,7 @@ beforeEach(() => {
   h.qc = true;
   h.qcCalls = 0;
   h.statsUrl = 'https://stats.example/me';
+  h.queueUrl = null;
   h.user = { Id: 'u1', Name: 'Anna', PrimaryImageTag: 'abc', Policy: { IsAdministrator: false } };
   delete window.Dashboard;
   window.location.hash = '#/home';
@@ -144,6 +150,22 @@ describe('profileEntries', () => {
     h.statsUrl = null;
     const e = await profileEntries({ theme: 'flix' });
     expect(e.map((x) => x.key)).not.toContain('stats');
+  });
+
+  it('Downloads direkt nach der Statistik, ohne Sonderfarbe', async () => {
+    h.queueUrl = 'https://queue.example/q';
+    const e = await profileEntries({ theme: 'plus' });
+    expect(keys(e).slice(0, 4)).toEqual(['stats', 'queue', 'design', 'datasaver']);
+    expect(e[1]).toEqual({ key: 'queue', label: 'Downloads', href: 'https://queue.example/q?theme=plus' });
+    noBadSeps(e);
+  });
+
+  it('Downloads auch ohne Statistik', async () => {
+    h.statsUrl = null;
+    h.queueUrl = 'https://queue.example/q';
+    const e = await profileEntries({ theme: 'store' });
+    expect(keys(e).slice(0, 3)).toEqual(['queue', 'design', 'sep']);
+    noBadSeps(e);
   });
 
   it('Design-Eintrag öffnet den Picker mit returnFocus', async () => {

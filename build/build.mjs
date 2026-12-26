@@ -1,7 +1,7 @@
 // LenzFlix build: CSS via lightningcss, JS via esbuild -> dist/
 import { bundleAsync } from 'lightningcss';
 import { build, context } from 'esbuild';
-import { mkdirSync, writeFileSync, readFileSync } from 'node:fs';
+import { mkdirSync, writeFileSync, readFileSync, readdirSync, existsSync } from 'node:fs';
 import { dirname, resolve, relative, isAbsolute } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -165,7 +165,22 @@ async function checkUpnextBundle() {
   }
 }
 
+// Gemeinsame Seitenteile der Statistikseite für die Downloads-Seite: Byte-Kopien, damit tools/download-queue/ allein kopierbar bleibt
+// (Quelle ist immer die Statistikseite; geprüft in tests/queue-shared-copy.test.js). Schreibt nur Geändertes, löscht nichts.
+const SHARED_SRC = resolve(root, 'charts-worker/public/lenzflix-stats');
+const SHARED_DEST = resolve(root, 'tools/download-queue/public');
+const SHARED_FILES = /^(common\.(js|css)|LICENSE-.*|.*\.(woff2|svg))$/;
+function copySharedPageFiles() {
+  mkdirSync(SHARED_DEST, { recursive: true });
+  for (const name of readdirSync(SHARED_SRC).filter((n) => SHARED_FILES.test(n))) {
+    const data = readFileSync(resolve(SHARED_SRC, name));
+    const target = resolve(SHARED_DEST, name);
+    if (!existsSync(target) || !readFileSync(target).equals(data)) writeFileSync(target, data);
+  }
+}
+
 mkdirSync(dist, { recursive: true });
+copySharedPageFiles();
 await buildCss();
 await buildJs();
 if (watch) {

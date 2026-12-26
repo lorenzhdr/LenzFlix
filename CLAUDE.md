@@ -101,7 +101,14 @@ Den Tunnel nur mit ausdrücklicher Zustimmung des Nutzers starten, weil er den D
 - Öffentliches Repo `lorenzhdr/LenzFlix` (Submodul `NetflixTheme` im Hauptrepo `Clausi_Projects`): nicht ungefragt committen/pushen/taggen. `charts-worker/wrangler.local.jsonc` (echte Domains, gitignored) nie committen.
 
 ## Aktueller Stand und offene Punkte
-Stand 02.12.2026 (1.23.1 veröffentlicht). Bei jedem Release aktualisieren, knapp halten.
+Stand 26.12.2026 (1.23.1 veröffentlicht, 1.24.0 vorbereitet). Bei jedem Release aktualisieren, knapp halten.
+- **1.24.0 Download-Warteschlange (26.12., nur auf Branch `queue-1.24.0`, nicht veröffentlicht; Vertrag `docs/queue-api.md`, Betrieb `tools/download-queue/README.md`, Arbeitsdateien `.tmp/v124/`):**
+  - Nur-Lese-Seite `/lenzflix-queue/` plus Dienst `tools/download-queue/` (Node 22 ohne Abhängigkeiten, Container, Port 8095; Quellen SABnzbd, Radarr, Sonarr, Seerr, Jellyfin `/Users/Me`). Aufrufe nach innen nur über die feste Tabelle in `src/upstream.mjs`, nach außen nur GET/HEAD.
+  - Theme: Menüpunkt „Downloads“ unter „Meine Statistik“ (`core/queue.js`, gemeinsame Link-Logik `core/pagelink.js`), nur mit `LenzFlixConfig.queueUrl` oder `--lfx-queue-url`.
+  - Gemeinsam mit der Statistik-Seite: `charts-worker/public/lenzflix-stats/common.js|css` (einzige Quelle, `npm run build` kopiert nach `tools/download-queue/public/`, Test `queue-shared-copy`). Eine Anmeldung für beide (`lfx-stats-auth`); bei 401 immer `P.renewAuth()`, sonst löscht ein alter Tab die neue Anmeldung.
+  - Harness `node build/queue-dev.mjs` (127.0.0.1:5181, `/lenzflix-queue/dev-login.html?theme=…&scene=…`), Bilder `.tmp/v124/queue-shots.mjs`.
+  - Fallen: Ohne SABnzbd melden Radarr/Sonarr jeden Auftrag als „downloading“ und leeren danach ihre Liste; SABnzbd braucht den Hostnamen (z. B. `gluetun`) in `host_whitelist`.
+  - Offen: Merge nach `main`, Tag, jsDelivr, Container-Build und Test mit echten Daten, frp/Caddy, iPhone/TV. Der Umbau der Statistik-Seite wirkt erst mit dem nächsten Worker-Deploy.
 - **1.23.1 „Neu hinzugefügt“ über alle Bibliotheken (Tag `v1.23.1` auf cc4d030, 02.12., `main` gepusht, jsDelivr 9/9 byte-gleich):**
   - Startseiten-Zeilen `latest-movies`/`latest-series` (alle 2D-Designs) nahmen nur die erste Film-/Serienbibliothek.
   - Jetzt je Bibliothek `/Items/Latest` mit `ParentId`, zusammengeführt per `mergeLatest` (`rows/logic.js`), `LatestItemsExcludes` clientseitig, `getUser` mit 3-s-Grenze.

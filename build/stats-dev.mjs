@@ -103,9 +103,9 @@ function loginPage() {
 /** Zeichnet das Share-Bild (ohne Dialog) direkt als Seite: ?theme=plus&variant=top&format=story (zum Prüfen/Screenshot). */
 function sharePage() {
   return `<!doctype html><html lang="de"><head><meta charset="utf-8"><title>Dev-Share</title><link rel="icon" href="data:,">
-<link rel="stylesheet" href="/lenzflix-stats/app.css"><style>body{margin:0;background:#333}canvas{display:block}</style></head><body>
+<link rel="stylesheet" href="/lenzflix-stats/common.css"><link rel="stylesheet" href="/lenzflix-stats/app.css"><style>body{margin:0;background:#333}canvas{display:block}</style></head><body>
 <div id="lfx-app" style="display:none"></div><canvas id="c"></canvas>
-<script>window.__LFX_STATS_TEST__ = true;</script><script src="/lenzflix-stats/app.js"></script>
+<script>window.__LFX_STATS_TEST__ = true;</script><script src="/lenzflix-stats/common.js"></script><script src="/lenzflix-stats/app.js"></script>
 <script>
 (function () {
   var q = new URLSearchParams(location.search);

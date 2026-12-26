@@ -92,6 +92,7 @@ beforeEach(() => {
   vi.spyOn(console, 'error').mockImplementation(() => {});
 });
 afterEach(() => {
+  vi.useRealTimers();
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
 });
@@ -271,8 +272,9 @@ describe('getMonth: Ausfall', () => {
   });
 
   it('Meta weg und neuer Isolate: Notfall-Kopie aus der UTC-Schätzung mit stale', async () => {
-    const t = Date.UTC(2026, 10, 25);
-    now = t;
+    // Der Code liest hier `new Date()`, das der Date.now-Spion nicht erfasst: Uhr fest auf den Testmonat stellen.
+    now = Date.UTC(2026, 10, 25);
+    vi.useFakeTimers({ toFake: ['Date'], now });
     vi.stubGlobal('fetch', makeFetch());
     await getMonth(env, null, '0');
     clearMonthCache();

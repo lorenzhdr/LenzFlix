@@ -3,13 +3,44 @@
 (function () {
   'use strict';
 
+  /* Gemeinsames mit der Downloads-Seite: common.js (muss vor dieser Datei geladen sein) */
+  var P = window.LfxPage;
+  var MONTHS = P.MONTHS;
+  var MONTHS_SHORT = P.MONTHS_SHORT;
+  var THEME_INFO = P.THEME_INFO;
+  var pad2 = P.pad2;
+  var fmtInt = P.fmtInt;
+  var fmtDec = P.fmtDec;
+  var fmtBytes = P.fmtBytes;
+  var fmtDateTime = P.fmtDateTime;
+  var normId = P.normId;
+  var pickServer = P.pickServer;
+  var pickCredentials = P.pickCredentials;
+  var buildAuthHeader = P.buildAuthHeader;
+  var buildLoginRequest = P.buildLoginRequest;
+  var requestJson = P.requestJson;
+  var jfInit = P.jfInit;
+  var fail = P.fail;
+  var el = P.el;
+  var svgEl = P.svgEl;
+  var clear = P.clear;
+  var themeId = P.themeId;
+  var resolveTheme = P.resolveTheme;
+  var applyTheme = P.applyTheme;
+  var setView = P.setView;
+  var showLoading = P.showLoading;
+  var showMessage = P.showMessage;
+  var showLogin = P.showLogin;
+  var logout = P.logout;
+  var resolveAuth = P.resolveAuth;
+
+  /* Anmeldung (token, userId, own) aus common.js, um die Felder der Statistik ergänzt */
+  var S = P.state;
+  S.range = '30d';
+  S.items = {};
+  S.stats = null;
+
   var API_STATS = '/lenzflix-stats/api/me/stats';
-  var KEY_AUTH = 'lfx-stats-auth';
-  var KEY_DEVICE = 'lfx-stats-device';
-  var KEY_IGNORE = 'lfx-stats-ignore-web';
-  var SVGNS = 'http://www.w3.org/2000/svg';
-  var MONTHS = ['Januar', 'Februar', 'März', 'April', 'Mai', 'Juni', 'Juli', 'August', 'September', 'Oktober', 'November', 'Dezember'];
-  var MONTHS_SHORT = ['Jan', 'Feb', 'Mär', 'Apr', 'Mai', 'Jun', 'Jul', 'Aug', 'Sep', 'Okt', 'Nov', 'Dez'];
   var DOW_LABELS = ['Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa', 'So'];
   var RANGES = [
     { key: '7d', label: '7 Tage' },
@@ -21,19 +52,6 @@
   var METHOD_LABELS = { directPlay: 'Direkt abspielen', directStream: 'Direkt streamen', transcode: 'Transkodiert', other: 'Sonstige' };
 
   /* ---------- reine Helfer ---------- */
-
-  function pad2(n) {
-    return (n < 10 ? '0' : '') + n;
-  }
-
-  function fmtInt(n) {
-    var v = Number(n) || 0;
-    try {
-      return v.toLocaleString('de-DE');
-    } catch (e) {
-      return String(v);
-    }
-  }
 
   /** "x Std y Min"; ab 2 Tagen "N Tage x Std". */
   function fmtDuration(sec) {
@@ -62,29 +80,6 @@
   /** Durchschnitt in derselben Einheitenlogik wie fmtDuration: ab 2 Tagen "N Tage x Std", sonst kurz. */
   function fmtAvg(sec) {
     return Number(sec) >= 2 * 86400 ? fmtDuration(sec) : fmtDurationShort(sec);
-  }
-
-  /** Dezimalzahl mit deutschem Komma, höchstens `digits` Nachkommastellen. */
-  function fmtDec(n, digits) {
-    var v = Number(n) || 0;
-    try {
-      return v.toLocaleString('de-DE', { minimumFractionDigits: 0, maximumFractionDigits: digits });
-    } catch (e) {
-      var p = Math.pow(10, digits);
-      return String(Math.round(v * p) / p).replace('.', ',');
-    }
-  }
-
-  /** Datenmenge dezimal: unter 1 GB in MB, ab 1000 GB in TB, sonst GB (unter 10 GB mit einer Nachkommastelle). */
-  function fmtBytes(b) {
-    var v = Number(b) || 0;
-    if (v <= 0) return '0 MB';
-    var mb = Math.round(v / 1e6);
-    if (mb < 1) return '< 1 MB';
-    if (mb < 1000) return fmtInt(mb) + ' MB';
-    if (v >= 1e12) return fmtDec(v / 1e12, 1) + ' TB';
-    var g = v / 1e9;
-    return fmtDec(g, g < 10 ? 1 : 0) + ' GB';
   }
 
   var VOLUME_NOTE = 'Geschätzt aus Schauzeit × Bitrate der Titel und mit dem gemessenen Upload des Servers abgeglichen (ohne Backup). Der TV-Modus verteilt sich anteilig auf alle Konten.';
@@ -130,52 +125,6 @@
     var m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(str || ''));
     if (!m) return '';
     return parseInt(m[3], 10) + '.\u00a0' + MONTHS[parseInt(m[2], 10) - 1] + ' ' + m[1];
-  }
-
-  /** ISO-Zeitstempel → lokales "10. November 2026, 18:00". */
-  function fmtDateTime(iso) {
-    var d = new Date(iso);
-    if (isNaN(d.getTime())) return '';
-    return d.getDate() + '. ' + MONTHS[d.getMonth()] + ' ' + d.getFullYear() + ', ' + pad2(d.getHours()) + ':' + pad2(d.getMinutes());
-  }
-
-  /** Gleicher Auswahlalgorithmus wie src/js/core/api.js (readStoredServer). */
-  function pickServer(raw) {
-    try {
-      var data = typeof raw === 'string' ? JSON.parse(raw || 'null') : raw;
-      var servers = (data && data.Servers) || [];
-      var found = null;
-      for (var i = 0; i < servers.length; i++) {
-        if (servers[i] && servers[i].AccessToken && servers[i].UserId) {
-          found = servers[i];
-          break;
-        }
-      }
-      return found || servers[0] || null;
-    } catch (e) {
-      return null;
-    }
-  }
-
-  /** → { token, userId } oder null, wenn kein Token vorhanden ist. */
-  function pickCredentials(raw) {
-    var s = pickServer(raw);
-    if (!s || !s.AccessToken) return null;
-    return { token: String(s.AccessToken), userId: s.UserId ? String(s.UserId) : null };
-  }
-
-  function stripQuotes(v) {
-    return String(v == null ? '' : v).replace(/["\\\r\n]/g, '');
-  }
-
-  /** Mit token: `MediaBrowser Token="…"`; sonst Login-Header mit eigener Client-/Geräte-ID. */
-  function buildAuthHeader(o) {
-    var opt = o || {};
-    if (opt.token) return 'MediaBrowser Token="' + stripQuotes(opt.token) + '"';
-    return (
-      'MediaBrowser Client="LenzFlix Statistik", Device="' + encodeURIComponent(opt.device || 'Browser') +
-      '", DeviceId="' + stripQuotes(opt.deviceId) + '", Version="' + stripQuotes(opt.version || '1.0.0') + '"'
-    );
   }
 
   function dayKey(d) {
@@ -309,10 +258,6 @@
     return 'S' + pad2(Number(season)) + 'E' + pad2(Number(index));
   }
 
-  function normId(id) {
-    return String(id || '').replace(/-/g, '').toLowerCase();
-  }
-
   function compareText(c) {
     if (!c) return '';
     return 'Platz ' + c.rank + ' von ' + c.of + ' · Ø ' + fmtAvg(c.avgSeconds);
@@ -343,94 +288,6 @@
     return out;
   }
 
-  /* ---------- Design (flix | plus | prime | retro) ---------- */
-
-  var THEME_IDS = ['flix', 'plus', 'prime', 'retro'];
-  var KEY_THEME_USER = 'lfx.theme.';
-  var KEY_THEME_LAST = 'lfx.theme.last';
-  /* logo/shareLogo: Dateien neben app.js; ratio = Breite/Höhe der Share-Wortmarke; hdr = Größe im Seitenkopf */
-  var THEME_INFO = {
-    flix: { name: 'LENZFLIX', logo: 'lenzflix.svg', shareLogo: '', ratio: 0, hdrW: 98, hdrH: 28, color: '#141414', filePrefix: 'lenzflix' },
-    plus: { name: 'LENZ+', logo: 'lenzplus.svg', shareLogo: 'lenzplus-large.svg', ratio: 372.16 / 130.62, hdrW: 90, hdrH: 28, color: '#10131f', filePrefix: 'lenzplus' },
-    prime: { name: 'LENZPRIME', logo: 'lenzprime.svg', shareLogo: 'lenzprime.svg', ratio: 475.3 / 155.6, hdrW: 85, hdrH: 28, color: '#00050d', filePrefix: 'lenzprime' },
-    retro: { name: 'LENZ//84', logo: 'lenz84.svg', shareLogo: 'lenz84.svg', ratio: 258 / 69, hdrW: 105, hdrH: 28, color: '#ffb000', filePrefix: 'lenz84' },
-  };
-  var currentTheme = 'flix';
-
-  function themeId() {
-    return currentTheme;
-  }
-
-  function validTheme(x) {
-    return THEME_IDS.indexOf(x) >= 0 ? x : null;
-  }
-
-  /** ?theme= aus einem Query-String (nur Whitelist), sonst null. */
-  function queryTheme(search) {
-    var m = /[?&]theme=([^&#]*)/.exec(String(search || ''));
-    return m ? validTheme(m[1]) : null;
-  }
-
-  /** Benutzer-ID für die Design-Wahl: eigene Anmeldung der Seite, sonst die der Jellyfin-Web-Sitzung. */
-  function knownUserId() {
-    if (S.userId) return S.userId;
-    var own = readOwnAuth();
-    if (own && own.userId) return own.userId;
-    try {
-      var cred = pickCredentials(window.localStorage.getItem('jellyfin_credentials'));
-      return cred && cred.userId ? cred.userId : null;
-    } catch (e) {
-      return null;
-    }
-  }
-
-  /** Vorrang: ?theme= → lfx.theme.<userId> → lfx.theme.last → 'flix'. o: { search, storage, userId } (für Tests). */
-  function resolveTheme(o) {
-    var opt = o || {};
-    var search = opt.search != null ? opt.search : (window.location && window.location.search) || '';
-    var q = queryTheme(search);
-    if (q) return q;
-    try {
-      var store = opt.storage || window.localStorage;
-      var uid = opt.userId !== undefined ? opt.userId : knownUserId();
-      if (uid) {
-        var u = validTheme(store.getItem(KEY_THEME_USER + uid));
-        if (u) return u;
-      }
-      var l = validTheme(store.getItem(KEY_THEME_LAST));
-      if (l) return l;
-    } catch (e) {
-      /* ohne Speicher: Standarddesign */
-    }
-    return 'flix';
-  }
-
-  /** Setzt body-Klasse, Titel, Zurück-Link, theme-color und Wortmarke. Inline-Skripte verbietet die CSP, daher hier. */
-  function applyTheme(id) {
-    var t = validTheme(id) || 'flix';
-    var info = THEME_INFO[t];
-    currentTheme = t;
-    document.body.className = 'theme-' + t;
-    document.title = 'Meine Statistik · ' + info.name;
-    var meta = document.querySelector('meta[name="theme-color"]');
-    if (meta) meta.setAttribute('content', info.color);
-    var brand = document.querySelector('.brand');
-    if (brand) brand.setAttribute('aria-label', info.name);
-    var img = document.querySelector('.brand img');
-    if (img) {
-      img.setAttribute('src', info.logo);
-      img.setAttribute('alt', info.name);
-      img.setAttribute('width', String(info.hdrW));
-      img.setAttribute('height', String(info.hdrH));
-    }
-    var back = document.querySelector('.back');
-    if (back) {
-      back.textContent = 'Zurück zu ' + info.name;
-      back.setAttribute('href', '/web/');
-    }
-    return t;
-  }
-
   /* ---------- Requests (Token nur im Header) ---------- */
 
   function buildStatsRequest(range, token) {
@@ -438,47 +295,6 @@
       url: API_STATS + '?range=' + encodeURIComponent(range),
       init: { method: 'GET', headers: { 'X-Emby-Token': token }, credentials: 'omit' },
     };
-  }
-
-  function buildLoginRequest(username, password, device, deviceId) {
-    return {
-      url: '/Users/AuthenticateByName',
-      init: {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: buildAuthHeader({ device: device, deviceId: deviceId, version: '1.0.0' }),
-        },
-        body: JSON.stringify({ Username: username, Pw: password }),
-        credentials: 'omit',
-      },
-    };
-  }
-
-  function safeParse(text) {
-    try {
-      return JSON.parse(text);
-    } catch (e) {
-      return null;
-    }
-  }
-
-  function requestJson(url, init) {
-    return window.fetch(url, init).then(function (res) {
-      return res.text().then(function (text) {
-        return { status: res.status, ok: res.ok, json: safeParse(text) };
-      });
-    });
-  }
-
-  function jfInit(token) {
-    return { method: 'GET', headers: { Authorization: buildAuthHeader({ token: token }) }, credentials: 'omit' };
-  }
-
-  function fail(code) {
-    var e = new Error(code);
-    e.code = code;
-    return e;
   }
 
   /** → Promise<stats>; Fehler mit .code 'unauthorized' | 'unreachable'. */
@@ -515,27 +331,7 @@
     );
   }
 
-  /* ---------- DOM-Helfer (nur textContent) ---------- */
-
-  function el(tag, cls, text) {
-    var n = document.createElement(tag);
-    if (cls) n.className = cls;
-    if (text != null) n.textContent = text;
-    return n;
-  }
-
-  function svgEl(tag, attrs, text) {
-    var n = document.createElementNS(SVGNS, tag);
-    Object.keys(attrs || {}).forEach(function (k) {
-      n.setAttribute(k, String(attrs[k]));
-    });
-    if (text != null) n.textContent = text;
-    return n;
-  }
-
-  function clear(n) {
-    while (n.firstChild) n.removeChild(n.firstChild);
-  }
+  /* ---------- Poster und Listen ---------- */
 
   var blobUrls = [];
   function revokeBlobs() {
@@ -549,8 +345,6 @@
     blobUrls = [];
     posterCache = {};
   }
-
-  var S = { token: null, userId: null, own: false, range: '30d', items: {}, stats: null };
 
   /** Poster per fetch + Auth-Header → Blob-URL (kein Token in der Bild-URL). */
   var posterCache = {};
@@ -967,219 +761,6 @@
   }
 
   /* ---------- Ansichten ---------- */
-
-  var root = null;
-
-  function setView(node) {
-    if (!root || !document.body.contains(root)) root = document.getElementById('lfx-app') || root;
-    closeShareDialog(false);
-    revokeBlobs();
-    clear(root);
-    root.appendChild(node);
-    // Listener nur abbauen, wenn sein Verlauf nicht in der neuen Ansicht liegt
-    if (timelineOutside && timelineSvg && !root.contains(timelineSvg)) dropTimelineOutside();
-  }
-
-  /**
-   * Ladeanzeige: laufender Balken (unbestimmt, ehrlich: der Server meldet keinen Fortschritt),
-   * Titel, „Schritt n von m“ und ein optionaler Hinweis, wenn es länger dauert.
-   */
-  function showLoading(label, step, total) {
-    var wrap = el('div', 'loading');
-    wrap.setAttribute('role', 'status');
-    var title = el('p', 'loading-title', label);
-    var bar = el('div', 'progress');
-    bar.appendChild(el('div', 'progress-run'));
-    var meta = el('p', 'loading-sub', total ? 'Schritt ' + step + ' von ' + total : '');
-    var hint = el('p', 'loading-sub');
-    wrap.appendChild(title);
-    wrap.appendChild(bar);
-    wrap.appendChild(meta);
-    wrap.appendChild(hint);
-    setView(wrap);
-    return {
-      step: function (text, n) {
-        title.textContent = text;
-        meta.textContent = total ? 'Schritt ' + n + ' von ' + total : '';
-      },
-      hint: function (text) {
-        hint.textContent = text;
-      },
-    };
-  }
-
-  function showMessage(text, retry) {
-    var wrap = el('div');
-    wrap.appendChild(el('p', 'notice', text));
-    if (retry) {
-      var b = el('button', 'btn', 'Erneut versuchen');
-      b.type = 'button';
-      b.addEventListener('click', retry);
-      wrap.appendChild(b);
-    }
-    setView(wrap);
-  }
-
-  function showWrongOrigin() {
-    showMessage('Diese Seite muss über deinen Jellyfin-Server geöffnet werden.');
-  }
-
-  function randomId() {
-    var out = '';
-    var arr = null;
-    try {
-      if (window.crypto && window.crypto.getRandomValues) {
-        arr = new Uint8Array(16);
-        window.crypto.getRandomValues(arr);
-      }
-    } catch (e) {
-      arr = null;
-    }
-    for (var i = 0; i < 16; i++) {
-      var b = arr ? arr[i] : Math.floor(Math.random() * 256);
-      out += (b < 16 ? '0' : '') + b.toString(16);
-    }
-    return out;
-  }
-
-  function deviceId() {
-    var id = null;
-    try {
-      id = window.localStorage.getItem(KEY_DEVICE);
-      if (!id) {
-        id = randomId();
-        window.localStorage.setItem(KEY_DEVICE, id);
-      }
-    } catch (e) {
-      id = id || randomId();
-    }
-    return id;
-  }
-
-  function deviceName() {
-    var ua = (window.navigator && window.navigator.userAgent) || '';
-    if (/iPhone|iPad|iPod/.test(ua)) return 'iPhone/iPad Browser';
-    if (/Android/.test(ua)) return 'Android Browser';
-    if (/Web0S|webOS|SmartTV|Tizen/i.test(ua)) return 'Smart-TV Browser';
-    return 'Browser';
-  }
-
-  function storeAuth(a) {
-    try {
-      window.localStorage.setItem(KEY_AUTH, JSON.stringify({ token: a.token, userId: a.userId, own: true }));
-    } catch (e) {
-      /* ohne Speicher: nur für diese Sitzung */
-    }
-  }
-
-  function dropAuth() {
-    S.token = null;
-    S.userId = null;
-    S.own = false;
-    try {
-      window.localStorage.removeItem(KEY_AUTH);
-    } catch (e) {
-      /* ignorieren */
-    }
-  }
-
-  function showLogin(message) {
-    var wrap = el('div', 'login');
-    wrap.appendChild(el('h1', null, 'Meine Statistik'));
-    wrap.appendChild(el('p', 'sub', 'Melde dich mit deinem Jellyfin-Konto an. Es werden nur deine eigenen Daten angezeigt.'));
-    var form = el('form');
-    form.setAttribute('autocomplete', 'on');
-    var l1 = el('label', null, 'Benutzername');
-    l1.setAttribute('for', 'lfx-user');
-    var user = el('input');
-    user.type = 'text';
-    user.id = 'lfx-user';
-    user.name = 'username';
-    user.setAttribute('autocomplete', 'username');
-    user.setAttribute('autocapitalize', 'none');
-    user.setAttribute('autocorrect', 'off');
-    var l2 = el('label', null, 'Passwort');
-    l2.setAttribute('for', 'lfx-pw');
-    var pw = el('input');
-    pw.type = 'password';
-    pw.id = 'lfx-pw';
-    pw.name = 'password';
-    pw.setAttribute('autocomplete', 'current-password');
-    var err = el('p', 'err', message || '');
-    var btn = el('button', 'btn', 'Anmelden');
-    btn.type = 'submit';
-    form.appendChild(l1);
-    form.appendChild(user);
-    form.appendChild(l2);
-    form.appendChild(pw);
-    form.appendChild(err);
-    form.appendChild(btn);
-    form.addEventListener('submit', function (ev) {
-      ev.preventDefault();
-      var name = user.value;
-      var pass = pw.value;
-      if (!name) {
-        err.textContent = 'Bitte Benutzernamen eingeben.';
-        return;
-      }
-      btn.disabled = true;
-      err.textContent = '';
-      var r = buildLoginRequest(name, pass, deviceName(), deviceId());
-      requestJson(r.url, r.init).then(
-        function (res) {
-          pw.value = '';
-          if (res.status === 401 || res.status === 400) {
-            btn.disabled = false;
-            err.textContent = 'Benutzername oder Passwort falsch';
-            return;
-          }
-          if (!res.ok || !res.json || !res.json.AccessToken || !res.json.User) {
-            btn.disabled = false;
-            err.textContent = 'Server gerade nicht erreichbar';
-            return;
-          }
-          S.token = String(res.json.AccessToken);
-          S.userId = String(res.json.User.Id || '');
-          S.own = true;
-          storeAuth(S);
-          loadAll();
-        },
-        function () {
-          pw.value = '';
-          btn.disabled = false;
-          err.textContent = 'Server gerade nicht erreichbar';
-        }
-      );
-    });
-    wrap.appendChild(form);
-    setView(wrap);
-  }
-
-  /** Nicht umkehrbarer Kurzwert, damit der Token nicht ein zweites Mal gespeichert wird. */
-  function hashToken(t) {
-    var h = 5381;
-    var s = String(t || '');
-    for (var i = 0; i < s.length; i++) h = ((h * 33) ^ s.charCodeAt(i)) >>> 0;
-    return 'h' + h.toString(36);
-  }
-
-  function logout() {
-    var wasOwn = S.own;
-    var token = S.token;
-    if (wasOwn && token) {
-      window.fetch('/Sessions/Logout', { method: 'POST', headers: { Authorization: buildAuthHeader({ token: token }) }, credentials: 'omit' }).catch(function () {
-        /* lokal wird trotzdem abgemeldet */
-      });
-    } else {
-      try {
-        window.localStorage.setItem(KEY_IGNORE, hashToken(token));
-      } catch (e) {
-        /* ignorieren */
-      }
-    }
-    dropAuth();
-    showLogin('');
-  }
 
   /* Nach dem Zeitraumwechsel wird die Seite neu gebaut; der Fokus soll auf dem Reiter bleiben. */
   var focusTab = false;
@@ -2115,7 +1696,7 @@
     var ctx = canvas.getContext('2d');
     if (!ctx) return canvas;
     var story = fmt.h > 1500;
-    var theme = validTheme(o.theme) || themeId();
+    var theme = P.THEME_IDS.indexOf(o.theme) >= 0 ? o.theme : themeId();
     var g = { ctx: ctx, W: fmt.w, H: fmt.h, story: story, theme: theme, pal: sharePalette(theme), logo: o.logo || null, stats: o.stats || {}, items: o.items || {}, posters: o.posters || {}, now: o.now || new Date(), x: 80, cw: fmt.w - 160 };
     g.top = story ? 110 : 0;
     g.y0 = g.top + 310;
@@ -2471,8 +2052,8 @@
       function (err) {
         window.clearTimeout(slow);
         if (err && err.code === 'unauthorized') {
-          dropAuth();
-          showLogin('Bitte melde dich erneut an.');
+          if (P.renewAuth()) loadAll();
+          else showLogin('Bitte melde dich erneut an.');
         } else {
           showMessage('Server gerade nicht erreichbar', loadAll);
         }
@@ -2480,75 +2061,18 @@
     );
   }
 
-  function readOwnAuth() {
-    try {
-      var a = JSON.parse(window.localStorage.getItem(KEY_AUTH) || 'null');
-      if (a && a.token && a.own) return { token: String(a.token), userId: a.userId ? String(a.userId) : null };
-    } catch (e) {
-      /* kaputter Eintrag */
-    }
-    return null;
-  }
-
-  function resolveAuth() {
-    var own = readOwnAuth();
-    if (own) {
-      S.token = own.token;
-      S.userId = own.userId;
-      S.own = true;
-      return Promise.resolve(true);
-    }
-    var cred = pickCredentials(window.localStorage.getItem('jellyfin_credentials'));
-    try {
-      var ign = window.localStorage.getItem(KEY_IGNORE);
-      if (ign && cred) {
-        /* Nur genau die abgemeldete Web-Sitzung übergehen; nach neuer Anmeldung (anderer Token) wieder nutzen. */
-        if (ign === '1') {
-          /* Altwert aus 1.13.1: bewusste Abmeldung auf den aktuellen Token übertragen. */
-          window.localStorage.setItem(KEY_IGNORE, hashToken(cred.token));
-          cred = null;
-        } else if (ign === hashToken(cred.token)) cred = null;
-        else window.localStorage.removeItem(KEY_IGNORE);
-      }
-    } catch (e) {
-      /* ohne Speicher: nicht ignorieren */
-    }
-    if (!cred) return Promise.resolve(false);
-    return requestJson('/Users/Me', jfInit(cred.token)).then(
-      function (res) {
-        if (res.status === 200 && res.json && res.json.Id) {
-          S.token = cred.token;
-          S.userId = String(res.json.Id);
-          S.own = false;
-          return true;
-        }
-        return false;
-      },
-      function () {
-        return false;
-      }
-    );
-  }
-
-  function start() {
-    root = document.getElementById('lfx-app');
-    applyTheme(resolveTheme());
-    requestJson('/System/Info/Public', { method: 'GET', credentials: 'omit' }).then(
-      function (res) {
-        if (!(res.ok && res.json && (res.json.ServerName || res.json.Version))) {
-          showWrongOrigin();
-          return;
-        }
-        resolveAuth().then(function (ok) {
-          if (ok) loadAll();
-          else showLogin('');
-        });
-      },
-      function () {
-        showMessage('Server gerade nicht erreichbar', start);
-      }
-    );
-  }
+  P.setup({
+    title: 'Meine Statistik',
+    client: 'LenzFlix Statistik',
+    loginText: 'Melde dich mit deinem Jellyfin-Konto an. Es werden nur deine eigenen Daten angezeigt.',
+    onReady: loadAll,
+    beforeView: function (node) {
+      closeShareDialog(false);
+      revokeBlobs();
+      // Listener nur abbauen, wenn sein Verlauf nicht in der neuen Ansicht liegt
+      if (timelineOutside && timelineSvg && !node.contains(timelineSvg)) dropTimelineOutside();
+    },
+  });
 
   window.LfxStats = {
     fmtDuration: fmtDuration,
@@ -2608,5 +2132,5 @@
     state: S,
   };
 
-  if (!window.__LFX_STATS_TEST__ && document.getElementById('lfx-app')) start();
+  if (!window.__LFX_STATS_TEST__ && document.getElementById('lfx-app')) P.start();
 })();

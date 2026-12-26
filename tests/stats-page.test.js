@@ -7,8 +7,10 @@ let L;
 
 beforeAll(() => {
   window.__LFX_STATS_TEST__ = true;
-  const src = readFileSync(resolve(import.meta.dirname, '../charts-worker/public/lenzflix-stats/app.js'), 'utf8');
-  new Function(src)();
+  for (const file of ['common.js', 'app.js']) {
+    const src = readFileSync(resolve(import.meta.dirname, '../charts-worker/public/lenzflix-stats', file), 'utf8');
+    new Function(src)();
+  }
   L = window.LfxStats;
 });
 

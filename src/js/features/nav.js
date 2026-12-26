@@ -6,6 +6,7 @@ import { getViews, getUserId, isReady } from '../core/api.js';
 import { cached } from '../core/cache.js';
 import { isModern, isTv, isNavCompact } from '../core/layout.js';
 import * as stats from '../core/stats.js';
+import { queueHref, QUEUE_LABEL } from '../core/queue.js';
 import { isTheme } from '../core/theme.js';
 import { openThemePicker } from '../core/themepicker.js';
 import { mountAmbient, unmountAmbient } from '../core/ambient.js';
@@ -159,7 +160,7 @@ function fit() {
     for (const el of nav.querySelectorAll('.lfx-nav__menu-item--fold')) el.hidden = !off.has(el.dataset.key);
   };
   fold(0);
-  // Konto-Einträge (Statistik, Design, Datensparmodus) stehen im Profilmenü, solange Jellyfins Profil-Knopf existiert;
+  // Konto-Einträge (Statistik, Downloads, Design, Datensparmodus) stehen im Profilmenü, solange Jellyfins Profil-Knopf existiert;
   // ohne ihn (Jellyfin-Update) bleiben sie hier erreichbar.
   const accountEntries = [...nav.querySelectorAll('.lfx-nav__menu-item--account')];
   const account = !findProfileButton();
@@ -224,6 +225,7 @@ function render() {
   }
   const more = state.model.more;
   const statsUrl = statsLink();
+  const queueUrl = queueHref();
   {
     // Eingeklappte Punkte (fit() blendet sie ein) stehen oben im Menü
     const all = navItems(state.model);
@@ -232,6 +234,7 @@ function render() {
     for (const m of more) entries.push(h('a', { class: 'lfx-nav__menu-item', role: 'menuitem', href: m.href, dataset: { id: m.id } }, m.label));
     // Eigenständige Seite (kein Hash-Link, kein data-key -> nie „aktiv“)
     if (statsUrl) entries.push(h('a', { class: 'lfx-nav__menu-item lfx-nav__menu-item--account lfx-nav__menu-item--stats', role: 'menuitem', href: statsUrl }, STATS_LABEL));
+    if (queueUrl) entries.push(h('a', { class: 'lfx-nav__menu-item lfx-nav__menu-item--account lfx-nav__menu-item--queue', role: 'menuitem', href: queueUrl }, QUEUE_LABEL));
     const designBtn = h('button', { type: 'button', class: 'lfx-nav__menu-item lfx-nav__menu-item--account lfx-nav__menu-item--design', role: 'menuitem' }, 'Design-Einstellungen');
     entries.push(designBtn);
     // Datensparmodus: Schalterzeile (kein Nav-Punkt, nie eingeklappt); Klick schließt das Menü nicht

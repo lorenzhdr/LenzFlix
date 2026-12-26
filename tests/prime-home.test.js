@@ -18,6 +18,7 @@ vi.mock('../src/js/core/itemmenu.js', () => ({
 }));
 vi.mock('../src/js/core/themepicker.js', () => ({ openThemePicker: vi.fn() }));
 vi.mock('../src/js/core/stats.js', () => ({ statsHref: vi.fn(() => '/stats?theme=prime'), STATS_LABEL: 'Meine Statistik' }));
+vi.mock('../src/js/core/queue.js', () => ({ queueHref: vi.fn(() => '/queue?theme=prime'), QUEUE_LABEL: 'Downloads' }));
 vi.mock('../src/js/shared/libraries.js', () => ({ getLibraries: vi.fn() }));
 vi.mock('../src/js/shared/hub.js', () => ({ buildHubRowDefs: vi.fn(), getHubHeroPool: vi.fn(async () => []) }));
 vi.mock('../src/js/features/rows/sources.js', () => ({ buildRowDefs: vi.fn(), peekRowDefs: vi.fn(() => undefined) }));
@@ -171,6 +172,8 @@ describe('Feature prime-home', () => {
     expect(document.querySelector('[data-lfx-row="latest-movies"] .lfx-prime-row__more').getAttribute('href')).toBe('#/home?lfx=hub&lib=L1');
     expect(document.querySelector('[data-lfx-row="genre-A"] .lfx-prime-row__more')).toBeNull();
     expect(document.querySelector('.lfx-prime-footer__link[href="/stats?theme=prime"]').textContent).toBe('Meine Statistik');
+    expect([...document.querySelectorAll('.lfx-prime-footer__link')].map((x) => x.textContent)).toEqual(['Meine Statistik', 'Downloads', 'Design-Einstellungen']);
+    expect(document.querySelector('.lfx-prime-footer__link[href="/queue?theme=prime"]').textContent).toBe('Downloads');
     document.querySelector('button.lfx-prime-footer__link').click();
     expect(openThemePicker).toHaveBeenCalled();
     expect(document.querySelector('.lfx-prime-footer').textContent).toContain('LENZPRIME für Jellyfin');

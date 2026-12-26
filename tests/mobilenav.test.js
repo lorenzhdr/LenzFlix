@@ -55,6 +55,20 @@ describe('mobilenav (rein)', () => {
       delete window.LenzFlixConfig;
     }
   });
+  it('Downloads-Eintrag nach der Statistik, auch ohne sie', () => {
+    window.LenzFlixConfig = { statsUrl: '/lenzflix-stats/', queueUrl: '/lenzflix-queue/' };
+    try {
+      let labels = overlayItems(model).map((i) => i.label);
+      expect(labels.slice(-4)).toEqual(['Meine Statistik', 'Downloads', 'Design-Einstellungen', 'Datensparmodus']);
+      expect(overlayItems(model).find((i) => i.key === 'queue')).toMatchObject({ href: '/lenzflix-queue/?theme=flix', external: true, account: true });
+      window.LenzFlixConfig = { queueUrl: '/lenzflix-queue/' };
+      labels = overlayItems(model).map((i) => i.label);
+      expect(labels.slice(-3)).toEqual(['Downloads', 'Design-Einstellungen', 'Datensparmodus']);
+      expect(pillItems(model).map((i) => i.label)).toEqual(['Serien', 'Filme', 'Meine Liste']);
+    } finally {
+      delete window.LenzFlixConfig;
+    }
+  });
   it('Pills nur auf Startseite, Serien-/Filme-Seiten und Meine Liste', () => {
     expect(showsPills(parseHash('#/home'))).toBe(true);
     expect(showsPills(parseHash('#/home?lfx=series'))).toBe(true);
@@ -179,6 +193,21 @@ describe('mobilenav (DOM)', () => {
       expect(a.classList.contains('is-active')).toBe(false);
       mobilenav.unmount();
       expect(document.querySelector('.lfx-mnav-overlay__link')).toBeNull();
+    } finally {
+      delete window.LenzFlixConfig;
+    }
+  });
+
+  it('Overlay: Downloads-Link ohne Statistik-Farbe und ohne data-key', async () => {
+    window.LenzFlixConfig = { queueUrl: '/lenzflix-queue/' };
+    try {
+      mobilenav.mount(parseHash('#/home'));
+      await vi.waitFor(() => expect(document.querySelectorAll('.lfx-mnav-overlay__link').length).toBe(9));
+      const a = document.querySelector('.lfx-mnav-overlay__link--queue');
+      expect(a.textContent).toBe('Downloads');
+      expect(a.getAttribute('href')).toBe('/lenzflix-queue/?theme=flix');
+      expect(a.classList.contains('lfx-mnav-overlay__link--stats')).toBe(false);
+      expect(a.dataset.key).toBeUndefined();
     } finally {
       delete window.LenzFlixConfig;
     }

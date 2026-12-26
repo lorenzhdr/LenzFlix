@@ -130,6 +130,27 @@ describe('nav: Meine Statistik', () => {
     expect(document.querySelector('.lfx-nav__menu-item--stats')).toBeNull();
   });
 
+  it('Downloads steht direkt nach der Statistik (Konto-Eintrag, ohne Sonderfarbe)', async () => {
+    window.LenzFlixConfig = { statsUrl: '/lenzflix-stats/', queueUrl: '/lenzflix-queue/' };
+    nav.mount(parseHash('#/home'));
+    await vi.waitFor(() => expect(document.querySelector('.lfx-nav__menu-item--queue')).not.toBeNull());
+    const a = document.querySelector('.lfx-nav__menu-item--queue');
+    expect(a.previousElementSibling.classList.contains('lfx-nav__menu-item--stats')).toBe(true);
+    expect(a.classList.contains('lfx-nav__menu-item--account')).toBe(true);
+    expect(a.classList.contains('lfx-nav__menu-item--stats')).toBe(false);
+    expect(a.getAttribute('href')).toBe('/lenzflix-queue/?theme=flix');
+    expect(a.textContent).toBe('Downloads');
+    expect(a.dataset.key).toBeUndefined();
+  });
+
+  it('Downloads auch ohne Statistik', async () => {
+    window.LenzFlixConfig = { queueUrl: '/lenzflix-queue/' };
+    nav.mount(parseHash('#/home'));
+    await vi.waitFor(() => expect(document.querySelector('.lfx-nav__menu-item--queue')).not.toBeNull());
+    expect(document.querySelector('.lfx-nav__menu-item--stats')).toBeNull();
+    expect(document.querySelector('.lfx-nav__menu-item--queue').nextElementSibling.classList.contains('lfx-nav__menu-item--design')).toBe(true);
+  });
+
   it('geöffnetes Mehr-Menü bleibt offen, wenn die Navigation nach dem Laden der Bibliotheken neu gerendert wird', async () => {
     window.LenzFlixConfig = { statsUrl: '/lenzflix-stats/' };
     nav.mount(parseHash('#/home'));

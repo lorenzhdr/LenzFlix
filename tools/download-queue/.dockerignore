@@ -1,0 +1,5 @@
+# Nur das Nötige ins Image, vor allem nie die .env mit den Schlüsseln
+*
+!server.mjs
+!src
+!public

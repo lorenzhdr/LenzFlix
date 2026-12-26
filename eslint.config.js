@@ -12,12 +12,12 @@ export default [
     },
   },
   {
-    files: ['build/**/*.mjs', 'eslint.config.js'],
+    files: ['build/**/*.mjs', 'tools/download-queue/**/*.mjs', 'eslint.config.js'],
     languageOptions: { globals: { ...globals.node } },
   },
   {
-    // Statische Seiten des Workers: klassisches Script für alte TV-Browser (Chromium 53).
-    files: ['charts-worker/public/**/*.js'],
+    // Statische Seiten des Workers und der Download-Warteschlange: klassisches Script für alte TV-Browser (Chromium 53).
+    files: ['charts-worker/public/**/*.js', 'tools/download-queue/public/**/*.js'],
     languageOptions: {
       ecmaVersion: 2016,
       sourceType: 'script',

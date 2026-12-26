@@ -19,7 +19,7 @@ Ein Theme im Streaming-Stil für das Jellyfin-Web-Frontend (Version 12.4): dunkl
 Dashboard → **Branding** → *Benutzerdefiniertes CSS* (seit Jellyfin 10.11 eigener Menüpunkt „Branding“):
 
 ```css
-@import url("https://cdn.jsdelivr.net/gh/lorenzhdr/LenzFlix@v1.23.1/dist/lenzflix.min.css");
+@import url("https://cdn.jsdelivr.net/gh/lorenzhdr/LenzFlix@v1.24.0/dist/lenzflix.min.css");
 ```
 
 - Die Version im Beispiel ist der aktuelle Release-Tag; bei Updates CSS und JS auf denselben Tag setzen. `@latest` wird bei jsDelivr lange gecacht.
@@ -29,26 +29,27 @@ Dashboard → **Branding** → *Benutzerdefiniertes CSS* (seit Jellyfin 10.11 ei
 
 1. Plugin **JavaScript Injector** (n00bcodr) installieren. Die Repository-URL für den Plugin-Katalog steht in der Plugin-README (siehe Plugin-README).
 2. Im Plugin einen Skript-Eintrag anlegen:
-   - mit externer URL `https://cdn.jsdelivr.net/gh/lorenzhdr/LenzFlix@v1.23.1/dist/lenzflix.min.js` (externe URLs muss der Admin im Plugin erlauben), **oder**
+   - mit externer URL `https://cdn.jsdelivr.net/gh/lorenzhdr/LenzFlix@v1.24.0/dist/lenzflix.min.js` (externe URLs muss der Admin im Plugin erlauben), **oder**
    - den Inhalt von `dist/lenzflix.min.js` direkt einfügen.
 3. Empfohlene Benutzer-Einstellungen: Anzeige → Detailbanner an. Die Startseite-Abschnitte sind bei aktivem JS egal, LenzFlix rendert eigene Zeilen. Andere Home-Slider/Media-Bars sollten entfernt werden (LenzFlix blendet bekannte iframes `.featurediframe` aus).
 
 **Auto-Weiter auf älteren Fernsehern (optional):** Das Hauptskript läuft auf älteren Fernsehern (z. B. Chromium 53, LG webOS 4) nicht. Damit dort trotzdem „Auto-Weiter“ (siehe „Bedienung“) funktioniert, gibt es das kleine Zusatzskript `dist/lenzupnext.min.js`. Es kommt als **eigener** JavaScript-Injector-Eintrag mit externer URL, nicht als Inline-Inhalt:
 
 ```
-https://cdn.jsdelivr.net/gh/lorenzhdr/LenzFlix@v1.23.1/dist/lenzupnext.min.js
+https://cdn.jsdelivr.net/gh/lorenzhdr/LenzFlix@v1.24.0/dist/lenzupnext.min.js
 ```
 
 Inline-Einträge landen im Plugin in einer gemeinsamen Datei; passt darin etwas nicht zum alten Browser, fällt die ganze Datei aus. Auf PC und Handy ist der Eintrag unnötig, dort steckt Auto-Weiter im Hauptskript. Sind beide eingetragen, läuft Auto-Weiter trotzdem nur einmal.
 
 ### 3. Konfiguration (optional)
 
-Die optionalen Werte `chartsUrl`, `statsUrl`, `tvChannels` und `themeCssBase` (siehe die Abschnitte unten) setzt man in einem eigenen JavaScript-Injector-Eintrag **vor** `lenzflix.min.js`. Mehrere einzelne Zuweisungen überschreiben sich gegenseitig, deshalb zusammenführen:
+Die optionalen Werte `chartsUrl`, `statsUrl`, `queueUrl`, `tvChannels` und `themeCssBase` (siehe die Abschnitte unten) setzt man in einem eigenen JavaScript-Injector-Eintrag **vor** `lenzflix.min.js`. Mehrere einzelne Zuweisungen überschreiben sich gegenseitig, deshalb zusammenführen:
 
 ```js
 window.LenzFlixConfig = Object.assign(window.LenzFlixConfig || {}, {
   chartsUrl: "https://charts.example.com",
   statsUrl: "/lenzflix-stats/",
+  queueUrl: "/lenzflix-queue/",
 });
 ```
 
@@ -105,7 +106,7 @@ Ein modernes Fernsehprogramm als eigene Seite: Das TV-Symbol in der Kopfleiste (
 - **Senderbelegung (Admin):** Die Plätze 5 bis 16 sind automatisch mit Genres belegt. Die gewünschte Belegung (Administratoren) als Zeile unter Dashboard → **Branding** → *Benutzerdefiniertes CSS* **unterhalb** der `@import`-Zeile einfügen (nie davor, sonst lädt das Theme nicht) und speichern. Die Belegung gilt nach dem Neuladen für alle Nutzer. Format:
 
 ```css
-@import url("https://cdn.jsdelivr.net/gh/lorenzhdr/LenzFlix@v1.23.1/dist/lenzflix.min.css");
+@import url("https://cdn.jsdelivr.net/gh/lorenzhdr/LenzFlix@v1.24.0/dist/lenzflix.min.css");
 :root { --lfx-tv-channels: "5=Action;6=Komödie"; }
 ```
 
@@ -197,6 +198,16 @@ Ohne Konfiguration zeigt LenzFlix keinen Statistik-Link. Läuft unter deiner Dom
 
 Alternativ per JS: `window.LenzFlixConfig = { statsUrl: "/lenzflix-stats/" }` (hat Vorrang). Erlaubt sind `https://`-URLs und Pfade mit einem einzelnen führenden `/` auf derselben Domain. Der Link öffnet die Seite im selben Tab und übergibt das gewählte Design per `?theme=`; für die Layouts von LENZ+, LENZPRIME und LENZ//84 muss der `charts-worker` neu deployt werden (die Seite liegt in dessen `public/`). Die Seite selbst braucht einen Worker plus Reverse-Proxy und gehört nicht zum Theme: Einrichtung und Datenformat siehe [`docs/stats-api.md`](docs/stats-api.md).
 
+## Downloads (optional)
+
+Zeigt angemeldeten Nutzern, was der Server gerade lädt, was als Nächstes kommt und wann es etwa fertig ist (seit 1.24.0). Eigene Wünsche tragen das Abzeichen „Von dir“. Die Seite ist nur zum Ansehen. Ohne Konfiguration zeigt LenzFlix keinen Link. Mit konfigurierter Adresse steht „Downloads“ im Profilmenü direkt nach „Meine Statistik“:
+
+```css
+:root { --lfx-queue-url: "/lenzflix-queue/"; }
+```
+
+Alternativ per JS: `queueUrl: "/lenzflix-queue/"` in `window.LenzFlixConfig` (hat Vorrang). Es gelten dieselben Regeln für Adressen wie bei der Statistik. Die Seite braucht einen kleinen Dienst neben SABnzbd, Radarr, Sonarr und Seerr: Einrichtung siehe [`tools/download-queue/README.md`](tools/download-queue/README.md), Datenformat siehe [`docs/queue-api.md`](docs/queue-api.md).
+
 ## Bedienung
 
 - **Billboard:** rotiert alle 10 s. Trailer werden nur bei lokalen Trailern abgespielt.
@@ -232,7 +243,7 @@ Alle wichtigen Werte sind CSS-Variablen (`src/css/tokens.css`). Überschreiben i
 | `--lfx-hover-delay` | Verzögerung des Hover-Popups | `500ms` |
 
 ```css
-@import url("https://cdn.jsdelivr.net/gh/lorenzhdr/LenzFlix@v1.23.1/dist/lenzflix.min.css");
+@import url("https://cdn.jsdelivr.net/gh/lorenzhdr/LenzFlix@v1.24.0/dist/lenzflix.min.css");
 :root {
   --lfx-red: #1db954;
   --lfx-card-radius: 4px;

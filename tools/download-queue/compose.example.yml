@@ -1,0 +1,31 @@
+# Vorlage: nach compose.yml kopieren und die Netznamen anpassen.
+services:
+  lenzflix-queue:
+    build: .
+    image: lenzflix-queue:local
+    container_name: lenzflix-queue
+    restart: unless-stopped
+    init: true
+    user: "1000:10"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 256m
+    pids_limit: 64
+    env_file: .env
+    environment:
+      NODE_OPTIONS: --max-old-space-size=160
+    # Kein veröffentlichter Port: Der Tunnel-Client erreicht den Dienst im Netz „tunnel“ unter lenzflix-queue:8095.
+    expose: ["8095"]
+    networks: [tunnel, arr]
+    logging:
+      driver: json-file
+      options: { max-size: "1m", max-file: "2" }
+
+networks:
+  tunnel:
+    external: true
+  arr:
+    external: true
+    # Platzhalter: Name des Netzes, in dem Radarr, Sonarr, Seerr und Gluetun liegen (docker network ls)
+    name: arr-netz-anpassen

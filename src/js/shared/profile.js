@@ -2,6 +2,7 @@
 import { getUser, getUserId, getJson, buildUrl } from '../core/api.js';
 import { cached } from '../core/cache.js';
 import { getStatsUrl, statsHref } from '../core/stats.js';
+import { getQueueUrl, queueHref, QUEUE_LABEL } from '../core/queue.js';
 import { openThemePicker } from '../core/themepicker.js';
 import { getTheme } from '../core/theme.js';
 import { DATASAVER_THEMES } from '../core/datasaver.js';
@@ -39,7 +40,7 @@ export async function quickConnectEnabled() {
 
 /**
  * Einträge für openPopover/Profilblatt in vier Gruppen (Trenner nur zwischen nicht-leeren Gruppen):
- * 1 Statistik, Design, Datensparmodus · 2 Profil, Einstellungen · 3 Admin: Übersicht, Metadaten-Manager · 4 Quick Connect, Abmelden.
+ * 1 Statistik, Downloads, Design, Datensparmodus · 2 Profil, Einstellungen · 3 Admin: Übersicht, Metadaten-Manager · 4 Quick Connect, Abmelden.
  */
 export async function profileEntries({ theme, returnFocus } = {}) {
   const [user, qc] = await Promise.all([
@@ -49,6 +50,9 @@ export async function profileEntries({ theme, returnFocus } = {}) {
   const g1 = [];
   if (getStatsUrl()) {
     g1.push({ key: 'stats', label: 'Meine Statistik', href: statsHref(theme) || getStatsUrl(), className: 'is-stats' });
+  }
+  if (getQueueUrl()) {
+    g1.push({ key: 'queue', label: QUEUE_LABEL, href: queueHref(theme) || getQueueUrl() });
   }
   g1.push({ key: 'design', label: 'Design-Einstellungen', onClick: () => openThemePicker({ returnFocus }) });
   if (DATASAVER_THEMES.includes(theme || getTheme() || 'flix')) g1.push(dataSaverItem());

@@ -1,3 +1,8 @@
 # Das Server-Skript braucht LF, CRLF bricht das sh-Skript (core.autocrlf=true).
 tools/server-report/* text eol=lf
 /.gitattributes text eol=lf
+# Vorlagen für den Linux-Server (CRLF würde in der .env an den Werten hängen). Nicht für public/: dort liegen Byte-Kopien und Schriften.
+tools/download-queue/.env.example text eol=lf
+tools/download-queue/Dockerfile text eol=lf
+tools/download-queue/.dockerignore text eol=lf
+tools/download-queue/compose.example.yml text eol=lf
