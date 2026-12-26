@@ -101,7 +101,7 @@ Den Tunnel nur mit ausdrücklicher Zustimmung des Nutzers starten, weil er den D
 - Öffentliches Repo `lorenzhdr/LenzFlix` (Submodul `NetflixTheme` im Hauptrepo `Clausi_Projects`): nicht ungefragt committen/pushen/taggen. `charts-worker/wrangler.local.jsonc` (echte Domains, gitignored) nie committen.
 
 ## Aktueller Stand und offene Punkte
-Stand 26.12.2026 (1.23.1 veröffentlicht, 1.24.0 vorbereitet). Bei jedem Release aktualisieren, knapp halten.
+Stand 26.12.2026 (1.23.2 veröffentlicht, 1.24.0 vorbereitet). Bei jedem Release aktualisieren, knapp halten.
 - **1.24.0 Download-Warteschlange (26.12., nur auf Branch `queue-1.24.0`, nicht veröffentlicht; Vertrag `docs/queue-api.md`, Betrieb `tools/download-queue/README.md`, Arbeitsdateien `.tmp/v124/`):**
   - Nur-Lese-Seite `/lenzflix-queue/` plus Dienst `tools/download-queue/` (Node 22 ohne Abhängigkeiten, Container, Port 8095; Quellen SABnzbd, Radarr, Sonarr, Seerr, Jellyfin `/Users/Me`). Aufrufe nach innen nur über die feste Tabelle in `src/upstream.mjs`, nach außen nur GET/HEAD.
   - Theme: Menüpunkt „Downloads“ unter „Meine Statistik“ (`core/queue.js`, gemeinsame Link-Logik `core/pagelink.js`), nur mit `LenzFlixConfig.queueUrl` oder `--lfx-queue-url`.
@@ -109,6 +109,10 @@ Stand 26.12.2026 (1.23.1 veröffentlicht, 1.24.0 vorbereitet). Bei jedem Release
   - Harness `node build/queue-dev.mjs` (127.0.0.1:5181, `/lenzflix-queue/dev-login.html?theme=…&scene=…`), Bilder `.tmp/v124/queue-shots.mjs`.
   - Fallen: Ohne SABnzbd melden Radarr/Sonarr jeden Auftrag als „downloading“ und leeren danach ihre Liste; SABnzbd braucht den Hostnamen (z. B. `gluetun`) in `host_whitelist`.
   - Offen: Merge nach `main`, Tag, jsDelivr, Container-Build und Test mit echten Daten, frp/Caddy, iPhone/TV. Der Umbau der Statistik-Seite wirkt erst mit dem nächsten Worker-Deploy.
+- **1.23.2 „Neu hinzugefügt“ auch am TV (Tag `v1.23.2` auf 4dce0dd, per GitHub-Release vom Nutzer angelegt, weil Tag-Pushes aus der Cloud-Sitzung blockiert sind; `main` vorgespult; Vertrag `docs/js-contracts.md` „TV: Neu hinzugefügt (1.23.2)“):**
+  - Am LG läuft Jellyfins native Startseite (Hauptbundle parst auf Chromium 53 nicht), dort je Bibliothek eine Zeile. Kern `src/js/tvlatest/tvlatest.js` ersetzt nur `fetchData` der nativen Neuheiten-Container: erste Zeile je Typ gemischt („Neu hinzugefügt: Filme/Serien“), weitere `[]` → Jellyfin blendet sie aus; im Zweifel Original. Läuft im TV-Zusatzskript `lenzupnext.js` und als Feature `tvlatest` (`isTv()`), Marker `window.__lfxTvLatest`. `mergeLatest` liegt jetzt in `shared/latestmerge.js` (importfrei).
+  - Geprüft: 5096 Tests, Lint 0, nur `lenzflix.min.js`/`lenzupnext.min.js` geändert (TV-Modus/Store/CSS byte-gleich), Hauptbundle 548.973 B, Headless-Smoke des echten `lenzupnext.min.js` mit Jellyfin-Nachbau. Jellyfin-Interna nur aus dem Quelltext (master), nicht live.
+  - Offen: TV-Test am LG (Zeilen gemischt, D-Pad, Auto-Weiter); Server muss auf `@v1.23.2` umgestellt werden (CSS-Import, `lenzflix.min.js`, `lenzupnext.min.js`); jsDelivr-Abgleich nicht geprüft (Host aus der Cloud gesperrt).
 - **1.23.1 „Neu hinzugefügt“ über alle Bibliotheken (Tag `v1.23.1` auf cc4d030, 02.12., `main` gepusht, jsDelivr 9/9 byte-gleich):**
   - Startseiten-Zeilen `latest-movies`/`latest-series` (alle 2D-Designs) nahmen nur die erste Film-/Serienbibliothek.
   - Jetzt je Bibliothek `/Items/Latest` mit `ParentId`, zusammengeführt per `mergeLatest` (`rows/logic.js`), `LatestItemsExcludes` clientseitig, `getUser` mit 3-s-Grenze.
