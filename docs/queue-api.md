@@ -36,7 +36,7 @@ eigenen Gerät. Einrichtung: `tools/download-queue/README.md`. Verwandt: `docs/s
 }
 ```
 - `kind`: `movie`, `series` oder `other`. `other` ist ein Auftrag ohne Zuordnung, immer mit dem Titel „Weiterer Download“, ohne Jahr, Folgen und Poster.
-- `status`: `downloading` (lädt), `waiting` (wartet), `unpacking` (wird geprüft/entpackt), `importing` (wird einsortiert), `review` (fertig geladen, wartet auf Prüfung von Hand), `paused`, `failed` (Quelle defekt).
+- `status`: `downloading` (lädt), `waiting` (wartet), `unpacking` (wird geprüft/entpackt), `importing` (wird einsortiert), `review` (geladen, aber der Import hängt und muss manuell überprüft werden; den Grund kennt der Dienst nicht, bei Serien mit mehreren Folgen schreibt die Seite „Teilweise verfügbar, fehlende Folgen erkannt, …“), `paused`, `failed` (Quelle defekt).
 - Reihenfolge: zuerst alles, was gerade in Arbeit ist, dann die Wartenden nach `position`.
 - Ein Staffelpaket ist **ein** Eintrag mit allen Folgen in `episodes`. Einzeln geladene Folgen bleiben einzelne Einträge; nur die Seite fasst sie zusammen.
 - `secondsLeft`, `startsAt` und `finishAt` sind Schätzungen aus der geglätteten Geschwindigkeit. Sie sind `null`, wenn die Schlange pausiert oder noch keine Geschwindigkeit bekannt ist.
