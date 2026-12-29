@@ -67,7 +67,7 @@ const ALLOWED = [
 ];
 
 /** Startet Dienst + erfundene Upstreams. state ist im Test frei änderbar. */
-export async function startWorld(over = {}, env = {}, limits = {}) {
+export async function startWorld({ helper, ...over } = {}, env = {}, limits = {}) {
   const state = {
     queue: { paused: false, status: 'Downloading', kbpersec: '10240.0', slots: [] }, history: [], radarr: [], sonarr: [], requests: [],
     users: { [TOKEN_A]: USER_A, [TOKEN_B]: USER_B }, broken: {}, posterType: 'image/jpeg', time: Date.UTC(2030, 0, 5, 12), ...over,
@@ -110,7 +110,16 @@ export async function startWorld(over = {}, env = {}, limits = {}) {
   for (const [name, text] of Object.entries({ 'index.html': '<!doctype html><title>x</title>', 'app.js': '1;', 'app.css': 'a{}', 'schrift.woff2': 'w', 'logo.svg': '<svg/>', '.env': 'KOEDER', 'notiz.json': 'KOEDER' })) writeFileSync(join(publicDir, name), text);
   mkdirSync(join(publicDir, 'ordner.js'));
 
-  const handler = createHandler({ config: loadConfig({ ...ENV, ...env }), fetchImpl, now: () => state.time, log: (l) => logs.push(String(l)), publicDir, limits });
+  // Statusdatei des Hilfsskripts: echte Datei, nur wenn der Test eine angibt (null = eingerichtet, aber nicht da)
+  const helperFile = join(publicDir, 'KOEDER-status.json');
+  const setHelper = (value) => {
+    if (value === null) rmSync(helperFile, { force: true });
+    else writeFileSync(helperFile, typeof value === 'string' ? value : JSON.stringify({ version: 1, at: new Date(state.time).toISOString(), busy: [], jobs: {}, ...value }));
+  };
+  if (helper !== undefined) setHelper(helper);
+  const helperEnv = helper === undefined ? {} : { HELPER_STATUS_FILE: helperFile };
+
+  const handler = createHandler({ config: loadConfig({ ...ENV, ...helperEnv, ...env }), fetchImpl, now: () => state.time, log: (l) => logs.push(String(l)), publicDir, limits });
   const server = handler.attach(createServer(handler));
   await new Promise((done) => { server.listen(0, '127.0.0.1', done); });
 
@@ -134,7 +143,7 @@ export async function startWorld(over = {}, env = {}, limits = {}) {
   });
 
   return {
-    state, calls, logs, send,
+    state, calls, logs, send, setHelper,
     port: server.address().port,
     count: (src) => calls.filter((c) => c.src === src).length,
     pass: (seconds) => { state.time += seconds * 1000; },

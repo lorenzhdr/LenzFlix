@@ -321,9 +321,27 @@ describe('Takt', () => {
   });
 });
 
+describe('Statusdatei des Hilfsskripts', () => {
+  it('wird nur für angemeldete Zuschauer und höchstens alle 15 s gelesen', async () => {
+    const w = await world({ ...full(), helper: null });
+    await w.send(`${BASE}api/queue`);
+    w.pass(60);
+    expect(w.logs).toEqual([]);
+    const status = async () => (await w.queue()).items.find((i) => i.title === FILM2.title).status;
+    expect(await status()).toBe('review');
+    expect(w.logs).toEqual(['helper: missing']);
+    w.setHelper({});
+    w.pass(14);
+    expect(await status()).toBe('review');
+    w.pass(2);
+    expect(await status()).toBe('fixing');
+  });
+});
+
 describe('Konfiguration', () => {
   it('nennt bei Fehlern nur den Namen der Variablen', () => {
-    for (const [name, value] of [['SABNZBD_API_KEY', ''], ['RADARR_API_KEY', 'KOEDER mit Leerzeichen'], ['SONARR_URL', 'KOEDER'], ['SEERR_URL', 'ftp://KOEDER'], ['JELLYFIN_URL', 'http://u:KOEDER@h'], ['PORT', 'KOEDER'], ['PORT', '70000'], ['HOST', 'KOEDER/x']]) {
+    for (const [name, value] of [['SABNZBD_API_KEY', ''], ['RADARR_API_KEY', 'KOEDER mit Leerzeichen'], ['SONARR_URL', 'KOEDER'], ['SEERR_URL', 'ftp://KOEDER'], ['JELLYFIN_URL', 'http://u:KOEDER@h'], ['PORT', 'KOEDER'], ['PORT', '70000'], ['HOST', 'KOEDER/x'],
+      ['HELPER_STATUS_FILE', 'KOEDER/status.json'], ['HELPER_STATUS_FILE', '/KOEDER\u0000/status.json']]) {
       let error;
       try { loadConfig({ ...ENV, [name]: value }); } catch (err) { error = err; }
       expect(error).toBeInstanceOf(ConfigError);
@@ -334,6 +352,8 @@ describe('Konfiguration', () => {
 
   it('kennt Standardwerte und Unterpfade', () => {
     const c = loadConfig({ SABNZBD_API_KEY: '12345678', RADARR_URL: 'http://nas:1/radarr/' });
+    expect(c.helper).toEqual({ file: null });
+    expect(loadConfig({ ...ENV, HELPER_STATUS_FILE: ' /status/helper.json ' }).helper.file).toBe('/status/helper.json');
     expect([c.port, c.host, c.sab.url, c.radarr.url, c.sonarr.url, c.seerr.url, c.jellyfin.url]).toEqual(
       [8095, '0.0.0.0', 'http://gluetun:8080', 'http://nas:1/radarr', 'http://sonarr:8989', 'http://seerr:5055', 'http://jellyfin:8096']);
   });

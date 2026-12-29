@@ -36,7 +36,7 @@ eigenen Gerät. Einrichtung: `tools/download-queue/README.md`. Verwandt: `docs/s
 }
 ```
 - `kind`: `movie`, `series` oder `other`. `other` ist ein Auftrag ohne Zuordnung, immer mit dem Titel „Weiterer Download“, ohne Jahr, Folgen und Poster.
-- `status`: `downloading` (lädt), `waiting` (wartet), `unpacking` (wird geprüft/entpackt), `importing` (wird einsortiert), `review` (geladen, aber der Import hängt und muss manuell überprüft werden; den Grund kennt der Dienst nicht, bei Serien mit mehreren Folgen schreibt die Seite „Teilweise verfügbar, fehlende Folgen erkannt, …“), `paused`, `failed` (Quelle defekt).
+- `status`: `downloading` (lädt), `waiting` (wartet), `unpacking` (wird geprüft/entpackt), `importing` (wird einsortiert), `fixing` (Import hängt, wird automatisch nachbearbeitet), `fixing-later` (ebenso, dauert länger), `awaiting-title` (wartet auf den offiziellen Folgentitel), `review` (Import hängt und muss manuell überprüft werden), `paused`, `failed` (Quelle defekt). Wann welcher Hänger-Status gilt: „Hängende Importe“. Nur `review` zeigt die Seite in der Warnfarbe.
 - Reihenfolge: zuerst alles, was gerade in Arbeit ist, dann die Wartenden nach `position`.
 - Ein Staffelpaket ist **ein** Eintrag mit allen Folgen in `episodes`. Einzeln geladene Folgen bleiben einzelne Einträge; nur die Seite fasst sie zusammen.
 - `secondsLeft`, `startsAt` und `finishAt` sind Schätzungen aus der geglätteten Geschwindigkeit. Sie sind `null`, wenn die Schlange pausiert oder noch keine Geschwindigkeit bekannt ist.
@@ -44,6 +44,29 @@ eigenen Gerät. Einrichtung: `tools/download-queue/README.md`. Verwandt: `docs/s
 - Bei `paused` kann ein einzelner Auftrag trotzdem `downloading` sein (Priorität „Force“ in SABnzbd).
 - `updatedAt`: Zeitpunkt des Standes der Schlange, `null`, wenn es noch keinen gibt.
 - `id` und `poster` sind Zufallswerte pro Start des Dienstes und lassen sich nicht zurückrechnen.
+
+### Hängende Importe
+Ein **Hänger** ist ein fertig geladener Auftrag, für den Radarr/Sonarr `importBlocked` oder `trackedDownloadStatus: warning` melden (nicht bei
+`importing`, `failed`, `failedPending`). Ein optionales Hilfsskript kann solche Hänger selbst abarbeiten und nach jedem Lauf eine Statusdatei
+schreiben (`HELPER_STATUS_FILE`). Der Dienst liest sie höchstens alle 15 s, nur bei Zuschauern und nur bis 256 KB:
+```json
+{ "version": 1, "at": "2026-01-01T18:00:00.000Z", "busy": ["series"], "jobs": { "<downloadId, klein>": "auto" } }
+```
+- `at`: letzter Lauf. `busy`: `series` und/oder `movie`, wenn die zuständige App in diesem Lauf nicht geprüft werden konnte.
+- `jobs`: `auto`, `later`, `title` oder `manual`; andere Werte gelten als `auto`. Titel, Release-Namen und Gründe gehören nicht hinein.
+
+Für fertig geladene Aufträge, die Radarr/Sonarr noch führen, gilt der erste Treffer:
+
+| Bedingung | `status` |
+|---|---|
+| Datei sagt `manual` (auch ohne Hänger) | `review` |
+| kein Hänger | `importing` |
+| Datei nicht eingerichtet, fehlt, ist unlesbar oder `at` weicht mehr als 2 h ab | `review` |
+| Datei sagt `title` | `awaiting-title` |
+| Datei sagt `later`, oder die Art steht in `busy` | `fixing-later` |
+| sonst (`auto` oder nicht aufgeführt) | `fixing` |
+
+Eine ungültige oder veraltete Datei zählt gar nicht, auch nicht mit `manual`. Probleme mit ihr stehen nur als Kurzcode im Log, nie in der Antwort.
 
 ### `notes`
 | Wert | Bedeutung |

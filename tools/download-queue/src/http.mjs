@@ -41,19 +41,20 @@ function sendFile(req, res, file) {
  * @param {object} o
  * @param {ReturnType<import('./config.mjs').loadConfig>} o.config
  * @param {typeof fetch} [o.fetchImpl]
+ * @param {(file: string) => Promise<object>} [o.readHelper] liest die Statusdatei des Hilfsskripts
  * @param {() => number} [o.now]
  * @param {(line: string) => void} [o.log] bekommt nur Kurzcodes wie „sab: timeout“
  * @param {string} [o.publicDir]
  * @param {{ waitMs?: number, timeouts?: object }} [o.limits] nur für Tests und Harness
  */
-export function createHandler({ config, fetchImpl = fetch, now = Date.now, log = console.log,
+export function createHandler({ config, fetchImpl = fetch, readHelper, now = Date.now, log = console.log,
   publicDir = fileURLToPath(new URL('../public/', import.meta.url)), limits = {} }) {
   const secret = randomBytes(32);
   const opaque = (scope, value) => createHmac('sha256', secret).update(`${scope}|${value}`).digest('base64url').slice(0, 22);
   const files = loadStatics(publicDir);
   const upstream = createUpstream({ config, fetchImpl, timeouts: limits.timeouts });
   const auth = createAuth({ upstream, now, log });
-  const poller = createPoller({ config, upstream, now, log, waitMs: limits.waitMs });
+  const poller = createPoller({ config, upstream, now, log, waitMs: limits.waitMs, readHelper });
   const model = createModel({ opaque });
   const posters = createPosters({ upstream, now });
 

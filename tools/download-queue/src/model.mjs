@@ -5,11 +5,12 @@ const MIN = 60 * 1000;
 const FAILED_VISIBLE = 30 * MIN; // so lange bleibt ein defekter Download sichtbar
 const SPEED_MAX_AGE = MIN;       // ältere SABnzbd-Stände geben keine Zeiten und keine Geschwindigkeit mehr her
 const IMPORT_MAX_AGE = 30 * MIN; // länger gilt „wird einsortiert“ nicht, wenn die Quelle dazu schweigt
+const HELPER_MAX_AGE = 120 * MIN; // ist die Statusdatei älter, arbeitet das Hilfsskript nicht
 const MINE_MAX_AGE = 24 * 60 * MIN; // ältere Anfragenlisten gelten als fehlend
 const MEMORY_AGE = 60 * MIN;
 const MEMORY_MAX = 5000;
 const MAX_SECONDS = 365 * 86400;
-const ORDER = ['downloading', 'unpacking', 'importing', 'review', 'failed', 'paused', 'waiting'];
+const ORDER = ['downloading', 'unpacking', 'importing', 'fixing', 'fixing-later', 'awaiting-title', 'review', 'failed', 'paused', 'waiting'];
 const PP_STATES = ['queued', 'quickcheck', 'verifying', 'repairing', 'fetching', 'extracting', 'running', 'moving'];
 const LOADING = ['downloading', 'fetching', 'checking'];
 
@@ -38,7 +39,8 @@ function groupRecords(records) {
     return {
       id: key,
       status: list[0].status,
-      stage: ['failed', 'review', 'importing'].find((s) => list.some((r) => r.stage === s)) || null,
+      stage: ['failed', 'stuck', 'importing'].find((s) => list.some((r) => r.stage === s)) || null,
+      finished: list.some((r) => r.finished),
       bytes,
       left: Math.min(bytes, Math.round(total('left'))),
       meta: {
@@ -51,6 +53,21 @@ function groupRecords(records) {
       },
     };
   });
+}
+
+/** Stand des Hilfsskripts oder null, wenn es fehlt, unlesbar oder veraltet ist: Dann arbeitet niemand die Hänger ab. */
+function helperState(source, time) {
+  return source.data && !source.failed && Math.abs(time - source.data.at) <= HELPER_MAX_AGE ? source.data : null;
+}
+
+/** Status eines fertig geladenen Auftrags, den Radarr/Sonarr noch führen. */
+function importStatus(group, helper) {
+  const state = helper?.jobs.get(group.id);
+  if (state === 'manual') return 'review'; // auch wenn Radarr/Sonarr selbst nichts melden
+  if (group.stage !== 'stuck') return 'importing';
+  if (!helper) return 'review';
+  if (state === 'title') return 'awaiting-title';
+  return state === 'later' || helper.busy.has(group.meta.kind) ? 'fixing-later' : 'fixing';
 }
 
 function sameContent(a, b) {
@@ -118,16 +135,16 @@ export function createModel({ opaque }) {
     return jobs;
   }
 
-  function historyJobs(sab, stages, time) {
+  function historyJobs(sab, byId, helper, time) {
     const jobs = [];
     for (const h of sab.history) {
-      const stage = stages.get(h.id);
+      const group = byId.get(h.id);
       const job = { id: h.id, bytes: h.bytes, left: 0, progress: 100 };
-      if (h.status === 'failed' || stage === 'failed') {
+      if (h.status === 'failed' || group?.stage === 'failed') {
         if (failedRecently(h.id, h.status === 'failed' ? h.endedAt : 0, time)) jobs.push({ ...job, progress: 0, status: 'failed' });
       } else if (h.status === 'completed') {
         // Nur solange Radarr/Sonarr den Auftrag noch führt, danach ist er in der Bibliothek.
-        if (stages.has(h.id)) jobs.push({ ...job, status: stage === 'review' ? 'review' : 'importing' });
+        if (group) jobs.push({ ...job, status: importStatus(group, helper) });
       } else if (PP_STATES.includes(h.status)) {
         jobs.push({ ...job, status: h.status === 'moving' ? 'importing' : 'unpacking' });
       }
@@ -136,20 +153,21 @@ export function createModel({ opaque }) {
   }
 
   /** Radarr/Sonarr-Einträge, die SABnzbd nicht (mehr) kennt: nur, wenn sie gerade importiert werden oder hängen. */
-  function importJobs(sab, groups) {
+  function importJobs(sab, groups, helper) {
     const known = new Set([...sab.queue, ...sab.history].map((s) => s.id));
-    return groups.filter((g) => !known.has(g.id) && (g.stage === 'importing' || g.stage === 'review'))
-      .map((g) => ({ id: g.id, bytes: g.bytes, left: 0, progress: 100, status: g.stage }));
+    const isOpen = (g) => g.finished && g.stage !== 'failed' && (g.stage || importStatus(g, helper) === 'review');
+    return groups.filter((g) => !known.has(g.id) && isOpen(g))
+      .map((g) => ({ id: g.id, bytes: g.bytes, left: 0, progress: 100, status: importStatus(g, helper) }));
   }
 
   /** Rückfall ohne jeden SABnzbd-Stand: Größe und Fortschritt aus Radarr/Sonarr. */
-  function fallbackJobs(groups, time) {
+  function fallbackJobs(groups, helper, time) {
     const jobs = [];
     for (const g of groups) {
       const job = { id: g.id, bytes: g.bytes, left: g.left, progress: percent(g.bytes, g.left) };
       if (g.stage === 'failed' || g.status === 'failed') {
         if (failedRecently(g.id, 0, time)) jobs.push({ ...job, left: 0, status: 'failed' });
-      } else if (g.stage || g.status === 'completed') jobs.push({ ...job, left: 0, progress: 100, status: g.stage || 'importing' });
+      } else if (g.finished) jobs.push({ ...job, left: 0, progress: 100, status: importStatus(g, helper) });
       else jobs.push({ ...job, status: g.status === 'paused' ? 'paused' : 'waiting', loads: g.status === 'downloading' && g.left < g.bytes });
     }
     // „downloading“ steht hier an jedem Auftrag der Schlange, geladen wird aber nur einer: der erste angefangene.
@@ -211,12 +229,14 @@ export function createModel({ opaque }) {
       const ids = new Set(groups.map((g) => g.id));
       groups = [...groups, ...held.filter((g) => !ids.has(g.id))];
     }
+    const byId = new Map(groups.map((g) => [g.id, g]));
     const stages = new Map(groups.map((g) => [g.id, g.stage]));
+    const helper = helperState(sources.helper, time);
     remember(groups, sab, time);
 
     const found = sab
-      ? [...queueJobs(sab, stages, time), ...historyJobs(sab, stages, time), ...importJobs(sab, groups)]
-      : fallbackJobs(groups, time);
+      ? [...queueJobs(sab, stages, time), ...historyJobs(sab, byId, helper, time), ...importJobs(sab, groups, helper)]
+      : fallbackJobs(groups, helper, time);
     const silentFor = (kind) => {
       const arr = kind === 'movie' ? radarr : sonarr;
       return Math.max(arr.failed ? time - arr.at : 0, sab && !sabLive ? time - sources.sab.at : 0);

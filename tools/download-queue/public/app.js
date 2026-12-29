@@ -25,9 +25,11 @@
     importing: 'Wird einsortiert',
     paused: 'Pausiert',
     failed: 'Quelle defekt, es wird neu gesucht',
+    fixing: 'Automatische Nachbearbeitung nötig, dauert etwa 30 Minuten',
+    'fixing-later': 'Automatische Nachbearbeitung nötig, dauert diesmal länger',
+    'awaiting-title': 'Geladen, wartet auf den offiziellen Folgentitel',
     review: 'Geladen, muss manuell überprüft werden',
   };
-  var REVIEW_PACK = 'Teilweise verfügbar, fehlende Folgen erkannt, muss manuell überprüft werden';
 
   /* ---------- Formatierer (rein, Zeiten manuell: alte Browser kennen keine Zeitzonen-Optionen) ---------- */
 
@@ -234,15 +236,9 @@
     return left ? 'noch ' + left : 'Restzeit noch unklar';
   }
 
-  /** Hängender Import: Fehlende Folgen kann es nur bei mehreren Folgen geben (leere Liste = mehrere Staffeln). */
-  function statusText(g) {
-    if (g.status === 'review' && g.kind === 'series' && g.episodes.length !== 1) return REVIEW_PACK;
-    return STATUS[g.status] || STATUS.waiting;
-  }
-
   function wishText(g, st) {
     if (g.queued) return [g.first == null ? '' : 'Platz ' + posText(g), startText(g, st)].filter(Boolean).join(' · ');
-    var parts = [statusText(g)];
+    var parts = [STATUS[g.status] || STATUS.waiting];
     if (g.status === 'downloading' || g.status === 'paused') parts.push(percent(g.progress) + NBSP + '%');
     if (g.status === 'downloading') parts.push(leftText(g));
     return parts.join(' · ');
@@ -632,7 +628,7 @@
         line.set(g);
         setText(sub, subText(g));
         setHidden(sub, !sub.textContent);
-        setText(status, statusText(g));
+        setText(status, STATUS[g.status] || STATUS.waiting);
         var p = percent(g.progress);
         setAttr(track, 'aria-label', 'Fortschritt: ' + g.title);
         setAttr(track, 'aria-valuenow', String(p));

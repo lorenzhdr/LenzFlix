@@ -1,9 +1,10 @@
 // Abfragen der Quellen: nur ausgelöst durch einen Zuschauer, je Quelle ein gemeinsamer Lauf und ein Mindestabstand.
 // Jede Quelle behält ihren letzten guten Stand beliebig lange.
 import { codeOf } from './errors.mjs';
+import { loadHelper } from './helper.mjs';
 import { loadArr, loadSab, loadSeerr } from './upstream.mjs';
 
-export const INTERVALS = { sab: 5000, arr: 15000, seerr: 60000 };
+export const INTERVALS = { sab: 5000, arr: 15000, seerr: 60000, helper: 15000 };
 const WAIT_MS = 3000;
 
 function createSource({ name, enabled, interval, load, now, log, onData }) {
@@ -46,7 +47,7 @@ function createSpeed() {
   };
 }
 
-export function createPoller({ config, upstream, now, log, waitMs = WAIT_MS }) {
+export function createPoller({ config, upstream, now, log, waitMs = WAIT_MS, readHelper = loadHelper }) {
   const speed = createSpeed();
   const make = (name, enabled, interval, load, onData) => createSource({ name, enabled, interval, load, now, log, onData });
   const sources = {
@@ -54,6 +55,7 @@ export function createPoller({ config, upstream, now, log, waitMs = WAIT_MS }) {
     radarr: make('radarr', !!config.radarr.key, INTERVALS.arr, () => loadArr(upstream.radarrQueue)),
     sonarr: make('sonarr', !!config.sonarr.key, INTERVALS.arr, () => loadArr(upstream.sonarrQueue)),
     seerr: make('seerr', !!config.seerr.key, INTERVALS.seerr, () => loadSeerr(upstream)),
+    helper: make('helper', !!config.helper.file, INTERVALS.helper, () => readHelper(config.helper.file)),
   };
 
   return {

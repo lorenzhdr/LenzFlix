@@ -57,14 +57,17 @@ function cleanTitle(v) {
   return v.replace(/\p{Cc}+/gu, ' ').replace(/\s+/g, ' ').trim().slice(0, 200);
 }
 
+/** Stand des Imports. „stuck“ ist ein Hänger: Was die Seite dazu sagt, entscheidet model.mjs. */
 function stageOf(r) {
   const state = word(r.trackedDownloadState);
   if (state === 'failed' || state === 'failedpending') return 'failed';
-  if (state === 'importblocked') return 'review';
-  if (state === 'importpending') return word(r.trackedDownloadStatus) === 'warning' ? 'review' : 'importing';
-  if (state === 'importing') return 'importing';
-  return null;
+  if (state === 'importing') return 'importing'; // läuft gerade, eine alte Warnung zählt nicht mehr
+  if (state === 'importblocked' || word(r.trackedDownloadStatus) === 'warning') return 'stuck';
+  return state === 'importpending' ? 'importing' : null;
 }
+
+/** Fertig geladen? Eine Warnung allein sagt das nicht, die gibt es auch während des Ladens. */
+const isFinished = (r) => word(r.status) === 'completed' || word(r.trackedDownloadState).startsWith('import');
 
 function reduceArr(json, kind) {
   const records = listOf(json, 'records');
@@ -83,6 +86,7 @@ function reduceArr(json, kind) {
         jobId: jobId(r.downloadId),
         status: word(r.status),
         stage: stageOf(r),
+        finished: isFinished(r),
         size: num(r.size),
         left: num(r.sizeleft),
         season: kind === 'series' ? natInt(episode.seasonNumber) ?? natInt(r.seasonNumber) : null,
@@ -116,6 +120,20 @@ export function reduceSeerrRequests(json) {
       user: normUserId(isObj(r.requestedBy) ? r.requestedBy.jellyfinUserId : ''),
     })),
   };
+}
+
+const HELPER_STATES = ['auto', 'later', 'title', 'manual'];
+
+/** Statusdatei des Hilfsskripts. Unbekannte Werte gelten als „auto“. */
+export function reduceHelper(json) {
+  const at = isObj(json) && typeof json.at === 'string' ? Date.parse(json.at) : NaN;
+  if (Number.isNaN(at) || json.version !== 1 || !Array.isArray(json.busy) || !isObj(json.jobs)) throw new UpstreamError('format');
+  const jobs = new Map();
+  for (const [key, state] of Object.entries(json.jobs)) {
+    const id = jobId(key);
+    if (id) jobs.set(id, HELPER_STATES.includes(state) ? state : 'auto');
+  }
+  return { at, busy: new Set(json.busy.filter((k) => k === 'series' || k === 'movie')), jobs };
 }
 
 export function reduceMe(json) {

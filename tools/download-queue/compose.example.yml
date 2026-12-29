@@ -15,6 +15,10 @@ services:
     env_file: .env
     environment:
       NODE_OPTIONS: --max-old-space-size=160
+      # Optional: Statusdatei eines eigenen Hilfsskripts (siehe README), dazu unten den Ordner einbinden
+      # HELPER_STATUS_FILE: /status/helper.json
+    # volumes:
+    #   - ./status:/status:ro
     # Kein veröffentlichter Port: Der Tunnel-Client erreicht den Dienst im Netz „tunnel“ unter lenzflix-queue:8095.
     expose: ["8095"]
     networks: [tunnel, arr]

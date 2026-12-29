@@ -116,6 +116,110 @@ describe('Aufträge', () => {
   });
 });
 
+describe('Hängende Importe und das Hilfsskript', () => {
+  const STUCK = { trackedDownloadState: 'importBlocked' };
+  const WARN = { trackedDownloadStatus: 'warning' };
+  const film = (more, id = 'a') => ({ history: [hist(id, 'Completed', 10, NOW_S)], radarr: [movieRec(id, FILM, more)] });
+  const states = async (w) => (await w.queue()).items.map((i) => i.status);
+
+  it.each([
+    ['auto', 'fixing'], ['later', 'fixing-later'], ['title', 'awaiting-title'], ['manual', 'review'],
+    ['neu-erfunden', 'fixing'], [7, 'fixing'], [undefined, 'fixing'],
+  ])('Wert %j ergibt %s', async (value, status) => {
+    for (const id of ['a', 'SABnzbd_NZO_Xy']) { // die Datei nennt die ID in Kleinbuchstaben
+      const w = await world({ ...film(STUCK, id), helper: { jobs: { [id.toLowerCase()]: value, fremd: 'manual' } } });
+      const body = await w.queue();
+      expect(brief(body)).toEqual([[FILM.title, status, null]]);
+      expect(body.totals).toMatchObject({ active: 1, waiting: 0 });
+      expect(body.notes).toEqual([]);
+    }
+  });
+
+  it('„busy“ gilt nur für die eigene Art und nicht für „title“ und „manual“', async () => {
+    const w = await world({
+      history: ['f', 's', 't', 'm'].map((id) => hist(id, 'Completed', 10, NOW_S)),
+      radarr: [movieRec('f', FILM, STUCK)],
+      sonarr: ['s', 't', 'm'].map((id, i) => epRec(id, SERIE, 1, i + 1, STUCK)),
+      helper: { busy: ['series', 'quatsch'], jobs: { f: 'auto', s: 'auto', t: 'title', m: 'manual' } },
+    });
+    expect((await w.queue()).items.map((i) => [i.episodes[0] ?? 'Film', i.status])).toEqual([['Film', 'fixing'], [1, 'fixing-later'], [2, 'awaiting-title'], [3, 'review']]);
+    w.setHelper({ busy: ['movie'], jobs: {} });
+    w.pass(20);
+    expect((await w.queue()).items.map((i) => [i.episodes[0] ?? 'Film', i.status])).toEqual([[1, 'fixing'], [2, 'fixing'], [3, 'fixing'], ['Film', 'fixing-later']]);
+  });
+
+  it('„manual“ schlägt einen Import, der nur ohne Grund wartet', async () => {
+    const w = await world({ ...film({ trackedDownloadState: 'importPending' }), helper: { jobs: { a: 'manual' } } });
+    expect(await states(w)).toEqual(['review']);
+    w.setHelper({ jobs: { a: 'auto' } });
+    w.pass(20);
+    expect(await states(w)).toEqual(['importing']);
+  });
+
+  it('„manual“ ändert nichts an Aufträgen, die noch laden, entpacken oder defekt sind', async () => {
+    const w = await world({
+      queue: queueOf([slot('q', 'Downloading', 10, 5)]), history: [hist('e', 'Extracting', 10, 0), hist('d', 'Failed', 10, NOW_S)],
+      radarr: ['q', 'e', 'd'].map((id, i) => movieRec(id, { ...FILM, id: i + 1, tmdbId: i + 1 }, WARN)), helper: { jobs: { q: 'manual', e: 'manual', d: 'manual' } },
+    });
+    expect(await states(w)).toEqual(['downloading', 'unpacking', 'failed']);
+  });
+
+  it.each([
+    [{ trackedDownloadState: 'importing', ...WARN }, 'importing'], // alte Warnung, der Import läuft
+    [{ trackedDownloadState: 'importPending', ...WARN }, 'fixing'],
+    [{ trackedDownloadState: 'downloading', ...WARN }, 'fixing'],
+    [{ trackedDownloadState: 'importPending', trackedDownloadStatus: 'error' }, 'importing'],
+    [{ trackedDownloadState: 'failedPending', ...WARN }, 'failed'],
+  ])('erkennt Hänger: %j', async (more, status) => {
+    const w = await world({ ...film(more), helper: {} });
+    expect(await states(w)).toEqual([status]);
+  });
+
+  it('Staffelpaket: eine hängende Folge genügt', async () => {
+    const eps = [1, 2, 3].map((n) => epRec('a', SERIE, 1, n, n === 2 ? { trackedDownloadState: 'importPending', ...WARN } : { trackedDownloadState: 'importing' }));
+    const w = await world({ history: [hist('a', 'Completed', 10, NOW_S)], sonarr: eps, helper: {} });
+    expect((await w.queue()).items).toMatchObject([{ status: 'fixing', episodes: [1, 2, 3] }]);
+  });
+
+  const at = (hours) => ({ at: new Date(NOW_S * 1000 - hours * 3600e3).toISOString(), jobs: { a: 'auto' } });
+  it.each([
+    ['fehlt', null], ['ist kaputt', '{"version":1'], ['ist leer', ''], ['ist zu groß', { pad: 'x'.repeat(256 * 1024) }], ['ist 3 Stunden alt', at(3)], ['liegt weit in der Zukunft', at(-3)],
+    ['hat eine andere Version', { version: 2 }], ['hat keine Zeit', { at: 'KOEDER' }], ['hat kein jobs', { jobs: [] }], ['hat kein busy', { busy: 'series' }], ['ist kein Objekt', '[]'],
+  ])('Datei %s: jeder Hänger ist „review“', async (_, helper) => {
+    const w = await world({ ...film(STUCK), helper });
+    const body = await w.queue();
+    expect([brief(body), body.notes]).toEqual([[[FILM.title, 'review', null]], []]);
+  });
+
+  it('gilt bis 2 Stunden nach dem letzten Lauf und nicht mehr, wenn die Datei verschwindet', async () => {
+    const w = await world({ ...film(STUCK), helper: { jobs: { a: 'auto' } } });
+    w.pass(119 * 60);
+    expect(await states(w)).toEqual(['fixing']);
+    w.pass(2 * 60);
+    expect(await states(w)).toEqual(['review']);
+    w.setHelper({});
+    w.pass(20);
+    expect(await states(w)).toEqual(['fixing']);
+    w.setHelper(null);
+    w.pass(20);
+    expect(await states(w)).toEqual(['review']);
+    expect(w.logs).toContain('helper: missing');
+  });
+
+  it('eine veraltete Datei zählt auch mit „manual“ nicht', async () => {
+    const w = await world({ ...film({ trackedDownloadState: 'importPending' }), helper: { ...at(3), jobs: { a: 'manual' } } });
+    expect(await states(w)).toEqual(['importing']);
+  });
+
+  it('kennt das Download-Programm den Auftrag nicht mehr, zählen nur fertige', async () => {
+    const recs = [movieRec('laedt', FILM, WARN), movieRec('fertig', FILM2, { status: 'completed', ...WARN })];
+    const w = await world({ radarr: recs, helper: { jobs: { laedt: 'manual' } } });
+    expect(brief(await w.queue())).toEqual([[FILM2.title, 'fixing', null]]);
+    const v = await world({ radarr: recs, broken: { sab: 500 }, helper: {} }); // Rückfall ohne Download-Programm
+    expect(brief(await v.queue())).toEqual([[FILM.title, 'downloading', null], [FILM2.title, 'fixing', null]]);
+  });
+});
+
 describe('Teilausfälle', () => {
   it('Rückfall ohne Download-Programm: nur der erste angefangene Auftrag lädt', async () => {
     const w = await world({ broken: { sab: 500 }, radarr: [1, 2, 3, 4].map((n) => movieRec(`f${n}`, { ...FILM, id: n, title: `Film ${n}` }, { size: 1000, sizeleft: n < 2 || n > 3 ? 1000 : 400 })) });

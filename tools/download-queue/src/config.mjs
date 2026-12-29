@@ -1,4 +1,5 @@
 // Konfiguration aus Umgebungsvariablen. Fehlermeldungen nennen nur den Namen der Variablen, nie ihren Wert.
+import { isAbsolute } from 'node:path';
 
 export class ConfigError extends Error {}
 
@@ -36,8 +37,16 @@ function readKey(env, name, required) {
   return key;
 }
 
+function readFilePath(env, name) {
+  const file = text(env, name);
+  if (!file) return null;
+  if (!isAbsolute(file) || /\p{Cc}/u.test(file)) throw new ConfigError(`${name} muss ein absoluter Pfad sein.`);
+  return file;
+}
+
 /**
- * Pflicht ist nur der Schlüssel von SABnzbd. Radarr, Sonarr und Seerr sind ohne Schlüssel einfach aus (key: null).
+ * Pflicht ist nur der Schlüssel von SABnzbd. Radarr, Sonarr und Seerr sind ohne Schlüssel einfach aus (key: null),
+ * die Statusdatei des Hilfsskripts ohne Pfad (file: null).
  * @param {Record<string, string|undefined>} env
  */
 export function loadConfig(env) {
@@ -49,5 +58,6 @@ export function loadConfig(env) {
     sonarr: { url: readUrl(env, 'SONARR_URL', 'http://sonarr:8989'), key: readKey(env, 'SONARR_API_KEY', false) },
     seerr: { url: readUrl(env, 'SEERR_URL', 'http://seerr:5055'), key: readKey(env, 'SEERR_API_KEY', false) },
     jellyfin: { url: readUrl(env, 'JELLYFIN_URL', 'http://jellyfin:8096') },
+    helper: { file: readFilePath(env, 'HELPER_STATUS_FILE') },
   };
 }

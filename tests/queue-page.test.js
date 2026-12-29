@@ -192,13 +192,26 @@ describe('Seite', () => {
     expect(calls.join()).not.toContain('tok');
   });
 
-  it('hängender Import: „fehlende Folgen“ nur bei mehreren Folgen', async () => {
-    const o = { status: 'review', progress: 100, position: null, mine: true };
-    await open(answer([ep(1, null, { ...o, episodes: [1, 2, 3] }), ep(2, null, { ...o, season: null, episodes: [] }), ep(4, null, o), item(o)]));
-    const pack = 'Teilweise verfügbar, fehlende Folgen erkannt, muss manuell überprüft werden';
-    const one = 'Geladen, muss manuell überprüft werden';
-    expect($$('.q-active .q-status').map((n) => n.textContent)).toEqual([pack, pack, one, one]);
-    expect($$('.q-wishes .q-state').map((n) => n.textContent)).toEqual([pack, pack, one, one]);
+  it('hängender Import: Text je Status, bei Staffelpaketen derselbe', async () => {
+    const texts = {
+      fixing: 'Automatische Nachbearbeitung nötig, dauert etwa 30 Minuten',
+      'fixing-later': 'Automatische Nachbearbeitung nötig, dauert diesmal länger',
+      'awaiting-title': 'Geladen, wartet auf den offiziellen Folgentitel',
+      review: 'Geladen, muss manuell überprüft werden',
+    };
+    const states = Object.keys(texts);
+    const o = { progress: 100, position: null, mine: true };
+    await open(answer(states.flatMap((status, i) => [ep(i, null, { ...o, status, episodes: [1, 2, 3] }), item({ ...o, status, mine: false })])));
+    expect($$('.q-active .q-status').map((n) => n.textContent)).toEqual(states.flatMap((s) => [texts[s], texts[s]]));
+    expect($$('.q-wishes .q-state').map((n) => n.textContent)).toEqual(Object.values(texts));
+    expect($$('.q-active .q-card').map((n) => n.className)).toEqual(states.flatMap((s) => [`q-card is-${s}`, `q-card is-${s}`]));
+  });
+
+  it('Warnfarbe nur bei „review“, in allen Designs', () => {
+    const css = read('tools/download-queue/public/app.css').replace(/\/\*[\s\S]*?\*\//g, '');
+    const warn = [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)].filter((m) => /#f5a623|#ffc266|--rt-hot|#ff5a1f/.test(m[2]) && /\.is-/.test(m[1]));
+    expect(warn.length).toBeGreaterThan(3);
+    for (const m of warn) for (const sel of m[1].split(',')) expect(sel).toContain('.is-review ');
   });
 
   it('Titel mit HTML bleibt Text', async () => {

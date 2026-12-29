@@ -102,6 +102,11 @@ Den Tunnel nur mit ausdrücklicher Zustimmung des Nutzers starten, weil er den D
 
 ## Aktueller Stand und offene Punkte
 Stand 26.12.2026 (1.24.0 veröffentlicht). Bei jedem Release aktualisieren, knapp halten.
+- **Downloads-Seite: Meldungen nach Hilfsskript (29.12., kein Theme-Release, nur neues Container-Image; Vertrag `docs/queue-api.md` „Hängende Importe“):**
+  - Der Dienst liest optional `HELPER_STATUS_FILE` (`src/helper.mjs`, höchstens alle 15 s). Neue Status `fixing`, `fixing-later`, `awaiting-title`; `review` nur bei `manual` oder ohne gültige Datei (fehlt, kaputt, über 2 h alt). Zuordnung an einer Stelle: `importStatus` in `src/model.mjs`.
+  - Hänger = `importBlocked` oder Warnung in jedem Zustand außer `importing`/`failed`/`failedPending`. Falle: Warnungen gibt es auch beim Laden, deshalb `finished` je Datensatz. `trackedDownloadStatus: error` zählt bewusst nicht.
+  - Warnfarbe nur bei `review` (Nutzerentscheid, auch „Quelle defekt“ ist neutral; Test in `queue-page`). Der geratene Text „fehlende Folgen erkannt“ ist weg.
+  - Harness-Szenen `haengt` und `haengt-ohne-skript`.
 - **1.24.0 Download-Warteschlange (Tag `v1.24.0`, 26.12., `main` vorgespult; Vertrag `docs/queue-api.md`, Betrieb `tools/download-queue/README.md`, Arbeitsdateien `.tmp/v124/`):**
   - Nur-Lese-Seite `/lenzflix-queue/` plus Dienst `tools/download-queue/` (Node 22 ohne Abhängigkeiten, Container, Port 8095; Quellen SABnzbd, Radarr, Sonarr, Seerr, Jellyfin `/Users/Me`). Aufrufe nach innen nur über die feste Tabelle in `src/upstream.mjs`, nach außen nur GET/HEAD.
   - Theme: Menüpunkt „Downloads“ unter „Meine Statistik“ (`core/queue.js`, gemeinsame Link-Logik `core/pagelink.js`), nur mit `LenzFlixConfig.queueUrl` oder `--lfx-queue-url`.

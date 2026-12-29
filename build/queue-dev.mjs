@@ -1,8 +1,8 @@
 // Lokaler Server für die Downloads-Seite (tools/download-queue/) mit erfundenen Daten.
 // Start: node build/queue-dev.mjs [--port 5181]   Bindet nur 127.0.0.1, nichts verlässt den Rechner.
 //   http://127.0.0.1:5181/lenzflix-queue/dev-login.html?theme=flix|plus|prime|retro&scene=<Szene>[&login=1]
-//   Szenen: normal | leer | 150 | pausiert | ausfall-downloads | ausfall-titel | ausfall-wuensche | haengt | defekt
-//     haengt = fertiger Download, der von Hand geprüft werden muss; ausfall-* = Quelle fiel vor 7 Minuten aus.
+//   Szenen: normal | leer | 150 | pausiert | ausfall-downloads | ausfall-titel | ausfall-wuensche | haengt | haengt-ohne-skript | defekt
+//     haengt = hängende Importe mit Hilfsskript (alle vier Meldungen), haengt-ohne-skript = dieselben ohne; ausfall-* = Quelle fiel vor 7 Minuten aus.
 //     Zusätzlich: ausfall-start (Download-Programm nie erreicht), abgelaufen (Anmeldung wird abgelehnt).
 //   login=1: ohne Sitzung, zeigt das Formular. Jede Anmeldung klappt, ein Szenenname als Benutzername wählt die Szene.
 // Es läuft der echte Dienst (createHandler), nur seine Quellen sind nachgebildet. Jeder dev-login bekommt ein eigenes
@@ -24,7 +24,7 @@ const BASE = '/lenzflix-queue/';
 const argPort = process.argv.indexOf('--port');
 const PORT = argPort > 0 ? Number(process.argv[argPort + 1]) : Number(process.env.PORT) || 5181;
 
-const SCENES = ['normal', 'leer', '150', 'pausiert', 'ausfall-downloads', 'ausfall-titel', 'ausfall-wuensche', 'haengt', 'defekt', 'ausfall-start', 'abgelaufen'];
+const SCENES = ['normal', 'leer', '150', 'pausiert', 'ausfall-downloads', 'ausfall-titel', 'ausfall-wuensche', 'haengt', 'haengt-ohne-skript', 'defekt', 'ausfall-start', 'abgelaufen'];
 const ME = 'a1'.repeat(16);
 const OTHER = 'b2'.repeat(16);
 const USER = { Id: ME, Name: 'Testkonto' };
@@ -34,12 +34,13 @@ const RATE = 46e6; // Bytes/s
 const UNPACK_S = 45;
 const IMPORT_S = 40;
 
+const HELPER_FILE = join(ROOT, 'erfunden.json'); // wird nie gelesen, siehe readHelper
 const CONFIG = loadConfig({
   SABNZBD_URL: 'http://sab.test', SABNZBD_API_KEY: 'erfunden-sab',
   RADARR_URL: 'http://radarr.test', RADARR_API_KEY: 'erfunden-radarr',
   SONARR_URL: 'http://sonarr.test', SONARR_API_KEY: 'erfunden-sonarr',
   SEERR_URL: 'http://seerr.test', SEERR_API_KEY: 'erfunden-seerr',
-  JELLYFIN_URL: 'http://jellyfin.test',
+  JELLYFIN_URL: 'http://jellyfin.test', HELPER_STATUS_FILE: HELPER_FILE,
 });
 
 // ---- Erfundene Titel ------------------------------------------------------------------------------------------------
@@ -102,11 +103,21 @@ function manyJobs() {
   return jobs.slice(0, 150);
 }
 
+/** `helper`: Wert, den das Hilfsskript für diesen Auftrag meldet. */
+const STUCK = () => [
+  { ...movie('mondsteuer', 7.9), fixed: 'review', helper: 'manual' },
+  { ...show('orbit', 3, range(1, 8), 26), fixed: 'review', helper: 'auto' },
+  { ...show('hafen', 4, [6], 3.4), fixed: 'review', helper: 'later' },
+  { ...show('protokoll', 2, [2], 2.4), fixed: 'review', helper: 'title' },
+  ...NORMAL().slice(0, 12),
+];
+
 const WORLDS = {
   leer: () => [],
   150: manyJobs,
   pausiert: NORMAL,
-  haengt: () => [{ ...movie('mondsteuer', 7.9), fixed: 'review' }, { ...show('orbit', 3, range(1, 8), 26), fixed: 'review' }, ...NORMAL().slice(0, 12)],
+  haengt: STUCK,
+  'haengt-ohne-skript': STUCK,
   defekt: () => [{ ...movie('krause', 21.7), fixed: 'failed' }, { ...show('protokoll', 2, [2], 2.4), fixed: 'failed' }, movie('duenen', 14.2, { got: 0.41 }), ...each('orbit', 4, [3, 4], 3.1)],
 };
 
@@ -186,7 +197,12 @@ function createWorld(scene, clock) {
     return records;
   }
 
-  return { sabQueue, sabHistory, arrQueue };
+  async function readHelper() {
+    if (scene === 'haengt-ohne-skript') throw new Error('keine Statusdatei');
+    return { at: clock(), busy: new Set(), jobs: new Map(jobs.filter((j) => j.helper).map((j) => [j.nzo.toLowerCase(), j.helper])) };
+  }
+
+  return { sabQueue, sabHistory, arrQueue, readHelper };
 }
 
 function seerrRequests() {
@@ -276,7 +292,7 @@ function serviceFor(token) {
     const st = { live: false, offset: m[1].startsWith('ausfall-') ? -7 * 60000 : 0 };
     const now = () => Date.now() + st.offset;
     const world = createWorld(m[1], now);
-    const handler = createHandler({ config: CONFIG, fetchImpl: createFetch(m[1], world, st), now, log() {}, publicDir: PAGE_DIR });
+    const handler = createHandler({ config: CONFIG, fetchImpl: createFetch(m[1], world, st), readHelper: world.readHelper, now, log() {}, publicDir: PAGE_DIR });
     const ready = (st.offset ? prime(handler, token) : Promise.resolve()).then(() => {
       st.offset = 0;
       st.live = true;

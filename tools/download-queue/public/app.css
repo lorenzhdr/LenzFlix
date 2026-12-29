@@ -75,14 +75,15 @@ html, body { overflow-anchor: none; }
   background: var(--lfx-red);
 }
 .is-unpacking .q-status::before, .is-importing .q-status::before { background: var(--lfx-green); }
-.is-paused .q-status::before { background: var(--lfx-text-muted); }
-.is-review .q-status::before, .is-failed .q-status::before { background: #f5a623; }
+/* Ruhige Hinweise: läuft von selbst weiter. Die Warnfarbe steht nur bei is-review, dort muss jemand ran. */
+.is-paused .q-status::before, .is-failed .q-status::before, .is-fixing .q-status::before, .is-fixing-later .q-status::before, .is-awaiting-title .q-status::before { background: var(--lfx-text-muted); }
+.is-review .q-status::before { background: #f5a623; }
 .q-bar { display: flex; flex-direction: row; align-items: center; margin-top: 8px; }
 .q-bar .track { flex: 1 1 0%; margin-top: 0; }
 .q-bar .fill { -webkit-transition: width 0.6s ease-out; transition: width 0.6s ease-out; }
 .is-paused .q-bar .fill { opacity: 0.45; }
-.is-failed .q-bar .fill { background: #f5a623; }
-.is-unpacking .q-bar .fill, .is-importing .q-bar .fill, .is-review .q-bar .fill { background: var(--lfx-green); }
+.is-unpacking .q-bar .fill, .is-importing .q-bar .fill, .is-review .q-bar .fill,
+.is-fixing .q-bar .fill, .is-fixing-later .q-bar .fill, .is-awaiting-title .q-bar .fill { background: var(--lfx-green); }
 .q-pct { min-width: 3.1em; margin-left: 8px; text-align: right; font-weight: 800; color: var(--lfx-text); font-variant-numeric: tabular-nums; }
 .q-facts { display: flex; flex-direction: row; flex-wrap: wrap; justify-content: space-between; margin-top: 6px; font-size: 0.8125rem; color: var(--lfx-text-muted); }
 .q-facts .q-left { margin-right: 12px; color: var(--lfx-text-body); }
@@ -162,7 +163,8 @@ html, body { overflow-anchor: none; }
 .theme-prime .q-status::before { display: none; }
 .theme-prime .is-unpacking .q-status, .theme-prime .is-importing .q-status { color: var(--lfx-green); }
 .theme-prime .is-paused .q-status { color: var(--lfx-text-muted); }
-.theme-prime .is-review .q-status, .theme-prime .is-failed .q-status { color: #ffc266; }
+.theme-prime .is-failed .q-status, .theme-prime .is-fixing .q-status, .theme-prime .is-fixing-later .q-status, .theme-prime .is-awaiting-title .q-status { color: var(--lfx-text-body); }
+.theme-prime .is-review .q-status { color: #ffc266; }
 .theme-prime .q-state { color: #5aa9ff; }
 .theme-prime .q-pos { color: var(--lfx-green); font-size: 1.9rem; font-weight: 900; letter-spacing: -0.04em; line-height: 1; }
 .theme-prime .q-pos.is-span { font-size: 1.1rem; letter-spacing: -0.02em; }
@@ -198,14 +200,14 @@ html, body { overflow-anchor: none; }
 .theme-retro .q-statusrow, .theme-retro .q-state { font-size: 0.75rem; }
 .theme-retro .q-status { color: var(--rt-amber); font-weight: 700; text-transform: uppercase; }
 .theme-retro .q-status::before { content: ">"; width: auto; height: auto; margin-right: 0.5em; background: none !important; }
-.theme-retro .is-review .q-status, .theme-retro .is-failed .q-status { color: var(--rt-hot); }
+.theme-retro .is-review .q-status { color: var(--rt-hot); }
 .theme-retro .q-state { color: var(--rt-amber); font-weight: 400; }
 .theme-retro .q-pct, .theme-retro .q-pos { font-family: var(--rt-pixel); font-weight: 400; color: var(--rt-hi); text-shadow: var(--rt-glow); }
 .theme-retro .q-pct { min-width: 2.4em; font-size: 1.5rem; line-height: 1; }
 .theme-retro .q-pos { font-size: 2rem; line-height: 0.9; }
 .theme-retro .q-pos.is-span { font-size: 1.35rem; }
-.theme-retro .is-failed .q-bar .fill { background: repeating-linear-gradient(90deg, #ff5a1f 0, #ff5a1f 8px, #7a2a0c 8px, #7a2a0c 10px); }
-.theme-retro .is-unpacking .q-bar .fill, .theme-retro .is-importing .q-bar .fill, .theme-retro .is-review .q-bar .fill { background: var(--rt-hi); }
+.theme-retro .is-unpacking .q-bar .fill, .theme-retro .is-importing .q-bar .fill, .theme-retro .is-review .q-bar .fill,
+.theme-retro .is-fixing .q-bar .fill, .theme-retro .is-fixing-later .q-bar .fill, .theme-retro .is-awaiting-title .q-bar .fill { background: var(--rt-hi); }
 .theme-retro .q-row + .q-row { border-top: 1px dashed var(--rt-line); }
 .theme-retro .q-row:focus { outline-color: var(--rt-hi); }
 .theme-retro .q-panel { padding-top: 6px; padding-bottom: 6px; }
@@ -222,8 +224,8 @@ html, body { overflow-anchor: none; }
   .theme-retro .q-side .q-start { width: 14rem; }
 }
 
-.q-page .is-review .q-state, .q-page .is-failed .q-state { color: #ffc266; }
-.theme-retro .is-review .q-state, .theme-retro .is-failed .q-state { color: var(--rt-hot); }
+.q-page .is-review .q-state { color: #ffc266; }
+.theme-retro .is-review .q-state { color: var(--rt-hot); }
 
 @media (prefers-reduced-motion: reduce) {
   .q-bar .fill { -webkit-transition: none; transition: none; }

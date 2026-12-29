@@ -12,3 +12,5 @@ charts-worker/.wrangler/
 # Download-Warteschlange: Schlüssel und eigene Compose-Datei (nie committen)
 tools/download-queue/.env
 tools/download-queue/compose.yml
+tools/download-queue/compose.yaml
+tools/download-queue/status/

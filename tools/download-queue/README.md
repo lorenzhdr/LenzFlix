@@ -36,6 +36,16 @@ Seerr unter *Einstellungen → Allgemein*. Docker Compose liest die `.env` mit d
 | `SONARR_URL` | `http://sonarr:8989` | nein | |
 | `SEERR_URL` | `http://seerr:5055` | nein | |
 | `JELLYFIN_URL` | `http://jellyfin:8096` | nein | prüft die Anmeldung |
+| `HELPER_STATUS_FILE` | – | nein | absoluter Pfad zur Statusdatei eines optionalen Hilfsskripts, siehe unten |
+
+### Optionales Hilfsskript
+
+Arbeitet bei dir ein eigenes Skript hängende Importe ab, kann es seinen Stand in eine Datei schreiben. Die Seite zeigt dann „Automatische
+Nachbearbeitung nötig“ und warnt nur noch, wenn wirklich jemand ran muss. Ohne Datei gilt jeder Hänger als „muss manuell überprüft werden“,
+ebenso, wenn der letzte Lauf über 2 Stunden her ist. Format: [`docs/queue-api.md`](../../docs/queue-api.md), „Hängende Importe“.
+
+- Den **Ordner** einbinden, nicht die Datei: Das Skript ersetzt sie durch Umbenennen, eine einzeln eingebundene Datei bliebe auf dem alten Stand.
+- Ordner und Datei müssen für den Nutzer `1000:10` lesbar sein. Der Dienst braucht keine Schreibrechte (`:ro`).
 
 ## 2. Docker-Netze
 
